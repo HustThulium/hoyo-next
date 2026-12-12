@@ -1,0 +1,48 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row"><a href="{% url 'board' %}?game={{ game.pk }}">‹ {{ game }}</a><span class="sub">北京时间</span></div>
+<div class="row"><h1>{{ heading }}</h1>
+{% if action == 'edit' %}<a href="{% url 'cancel' event.pk %}" class="push">{% if event.cancelled %}恢复事件{% else %}取消事件{% endif %}</a>{% endif %}
+{% if action == 'generate' %}<a class="push" href="{% url 'admin:planner_rule_changelist' %}?game__id__exact={{ game.pk }}">管理模板</a>{% endif %}
+</div>
+<form method="post" id="plan">{% csrf_token %}
+{% if form.errors %}<div class="notice warn" role="alert">{{ form.errors }}</div>{% endif %}
+<div class="box">
+{% if action == 'versions' %}
+  {{ anchors|json_script:"anchors" }}{{ rows|json_script:"posted" }}
+  <div class="fields">{{ form.as_div }}</div>
+  <h2>预排表</h2>
+  <p>可修改版本号和日期。修改某版持续周数后，后面的日期会一起移动。最后一版可在下次续排。</p>
+  <div id="versions"></div>
+{% elif action == 'generate' %}
+  <p>默认模板仅供试排，使用前请核对该游戏的规则。已生成和已取消的项目会跳过。</p>
+  <div class="fields">{{ form.as_div }}</div>
+{% elif action == 'cancel' %}
+  <h2>{{ event.title }} · {{ event.day|date:"Y-m-d" }}</h2>
+  <p>{% if event.cancelled %}恢复后仍沿用原有的时间关联。{% else %}取消后保留记录和时间关联，批量补齐时不会重复生成。{% endif %}</p>
+{% else %}
+  {% if event.source %}<p>跟随 {{ event.source.title }} · {{ event.source.day|date:"Y-m-d" }}，偏移 {{ event.offset }} 天。单独修改日期会更新偏移。</p>{% endif %}
+  <div class="fields">
+    {% for field in form %}<div class="f-{{ field.name }}">
+    {% if field.field.widget.input_type == 'checkbox' %}<label class="check">{{ field }} {{ field.label }}</label>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+    {% if field.name == 'duration' %}<div class="row presets">{% for n in '567' %}<button type="button" data-weeks="{{ n }}">{{ n }} 周</button>{% endfor %}</div>{% endif %}
+    </div>{% endfor %}
+  </div>
+  <datalist id="tag-list">{% for t in tags %}<option value="{{ t.name }}"></option>{% endfor %}</datalist>
+  <p>首次标为已官宣时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>
+{% endif %}
+<div class="row"><button type="submit" class="primary">预览变更</button>
+<a href="{% url 'board' %}?game={{ game.pk }}">返回</a></div>
+</div>
+{% if preview %}<section class="box" id="preview" aria-live="polite">
+<h2>变更预览 · {{ changes|length }} 条</h2>
+{% for n in notices %}<p class="warn">{{ n }}</p>{% endfor %}
+{% for item in changes %}
+<div class="diff"><div><strong>{{ item.event.title }}</strong>
+<small>{{ item.status }} · {% if item.event.official %}已官宣{% else %}预测{% endif %}{% if item.event.locked %} · 开始锁定{% endif %}{% if item.event.end_locked and item.event.end_day %} · 结束锁定{% endif %}</small></div>
+<div>{% if item.old and item.old != item.new %}<small>原定 {{ item.old }}</small>{% endif %}{{ item.new }}</div></div>
+{% endfor %}
+{% if changes %}<button type="submit" class="primary" name="confirm" value="{{ token }}">确认保存 {{ changes|length }} 条</button>{% else %}<p>没有需要保存的变更。</p>{% endif %}
+</section>{% endif %}
+</form>
+{% endblock %}

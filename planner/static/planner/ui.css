@@ -1,0 +1,78 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#1d1e20;--panel:#2b2c31;--line:#414249;--sub:#b0b2bd;--accent:#bac6ff;--green:#90dbb8}
+body{margin:0;background:var(--bg);color:#f1f1f4;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{border-bottom:1px solid #35363a}
+nav,main{width:min(1040px,92%);margin:auto}
+nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding:15px 0;font-size:14px}
+a,.link{color:var(--accent);text-decoration:none}
+.brand{font-size:16px;font-weight:700;letter-spacing:1.6px;color:#eee}
+.brand b{color:var(--accent)}
+.push{margin-left:auto}
+main{padding:34px 0 60px}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px}h2{font-size:19px}h3,strong{font-size:16px}
+small,.sub,p,.helptext{color:var(--sub);font-size:13px}
+small{display:block}
+p{margin:8px 0 16px}
+section,.games,#plan{margin-top:24px}
+.games{gap:8px;margin-bottom:32px}
+.badge{display:inline-block;font-size:12px;color:#cfcee9;background:#40414f;border-radius:5px;padding:2px 6px}
+button,.button,input,select,textarea{background:#34353b;border:1px solid var(--line);border-radius:8px;color:inherit;font:inherit;padding:8px 13px}
+.button,button{display:inline-block;cursor:pointer;font-weight:500;font-size:14px}
+button:hover,.button:hover,.tile:hover,.entry:hover{background:#383a42;border-color:#7780a5}
+.primary,.primary:hover{background:var(--accent);color:#202337;font-weight:600}
+.selected{color:var(--accent);background:#33384c;border-color:#666f96}
+.quiet{background:none;border:0;color:var(--sub);padding:5px}
+input,select,textarea{display:block;background:#222328;max-width:100%;min-width:0;width:100%;font-weight:400;margin-top:5px;padding:9px}
+input[readonly]{color:var(--sub)}
+input[type=checkbox]{display:inline;width:17px;height:17px;margin:0 5px 0 0;vertical-align:middle;accent-color:var(--accent)}
+label,legend{font-size:14px}
+.check,fieldset label{display:flex;align-items:center;min-height:44px;cursor:pointer}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{color:var(--accent);margin-bottom:9px}
+.box,.tile{background:var(--panel);border:1px solid #36373e;border-radius:12px;padding:24px}
+.box+.box{margin-top:20px}
+.empty{text-align:center;padding:36px 20px;margin-top:14px;color:var(--sub)}
+.empty h3{color:#eee}
+.empty p{margin-bottom:0}
+.versions{display:grid;grid-template-columns:repeat(auto-fill,minmax(153px,1fr));gap:10px;margin-top:14px}
+.tile{padding:15px;color:inherit;overflow-wrap:anywhere}
+.tile strong{color:var(--accent);font-size:20px}
+.tile .row{margin-bottom:6px}
+.list{padding:0;overflow:hidden;margin-top:14px}
+.entry,.diff{display:grid;grid-template-columns:220px 1fr 92px 50px;gap:14px;padding:14px 20px;color:inherit;align-items:center;overflow-wrap:anywhere}
+.entry+.entry,.diff+.diff{border-top:1px solid var(--line)}
+.diff{grid-template-columns:1fr 1.2fr;padding:12px 0}
+.state,.warn,.errorlist{color:#f1c58a}
+.yes{color:var(--green)}
+.cancelled{opacity:.6}
+.notice{padding:14px 16px;border-radius:8px;background:#303740;color:#abedca}
+.notice.warn{color:#ffcc94}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin-bottom:18px}
+.fields>*{align-self:end;min-width:0}
+.fields>div:has(fieldset){align-self:start}
+.version{display:grid;grid-template-columns:1fr 1.3fr 60px 1fr;gap:12px;align-items:end;padding:10px 0;border-top:1px solid var(--line)}
+.version small,.version span{margin-bottom:10px}
+#versions,.setup form>div{margin-bottom:18px}
+.setup{max-width:530px;margin:auto}
+.eyebrow{color:var(--accent);letter-spacing:2px;margin-bottom:4px}
+.presets{gap:5px;margin-top:6px}
+.presets button{padding:4px 10px}
+#preview button{margin-top:16px}
+@media(max-width:680px){
+  nav,.row{gap:8px}nav .badge{display:none}
+  .button,button{padding:10px;font-size:14px}
+  main{padding-top:22px}
+  .box{padding:16px}.list{padding:0}
+  .entry{grid-template-columns:1fr auto;gap:6px 10px;padding:14px}
+  .entry .when{grid-column:1/-1;font-size:13px;color:var(--sub)}
+  .entry .link{display:none}
+  .fields,.diff{grid-template-columns:1fr;gap:10px}
+  .versions{grid-template-columns:1fr 1fr}
+  .tile{padding:11px;font-size:13px}
+  .version{grid-template-columns:1fr 1.3fr;gap:8px}
+  input,select,textarea{font-size:16px;min-height:42px}
+  input[type=checkbox]{min-height:0}
+  h2{font-size:17px}
+}

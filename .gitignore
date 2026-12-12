@@ -1,0 +1,10 @@
+.venv/
+.env
+data/
+staticfiles/
+*.sqlite3*
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+wheels/*.whl

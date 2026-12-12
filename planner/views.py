@@ -1,0 +1,184 @@
+import hashlib
+import json
+import os
+from functools import wraps
+
+from django import forms
+from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.auth import get_user_model, login
+from django.contrib.auth.forms import UserCreationForm
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+
+from . import schedule
+from .forms import EventForm, GenerateForm, ReleasesForm
+from .models import Event, Game, Rule, Tag
+
+
+def needs_setup():
+    return os.getenv("HOYO_SETUP") == "1" and not get_user_model().objects.exists()
+
+
+@never_cache
+@transaction.atomic
+def setup(request):
+    if not needs_setup():
+        return redirect("board")
+    form = UserCreationForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = form.save(commit=False)
+        user.is_staff = user.is_superuser = True
+        user.save()
+        login(request, user)
+        return redirect("board")
+    return render(request, "planner/setup.html", {"form": form})
+
+
+def staff(view):
+    @never_cache
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if needs_setup():
+            return redirect("setup")
+        return staff_member_required(view)(request, *args, **kwargs)
+    return wrapper
+
+
+def context(request, event=None):
+    games = list(Game.objects.order_by("pk"))
+    if not games:
+        return {"games": [], "game": None}
+    game = event.game if event else next((g for g in games if str(g.pk) == request.GET.get("game")), games[0])
+    return {"games": games, "game": game}
+
+
+@staff
+def board(request):
+    ctx = context(request)
+    events = Event.objects.filter(game=ctx["game"]).select_related("kind", "source").prefetch_related(
+        "tags").order_by("day", "clock", "pk")
+    ctx["versions"] = [e for e in events if e.version]
+    following = {e.source_id: e for e in ctx["versions"]}
+    for e in ctx["versions"]:
+        e.duration = following[e.pk].offset if e.pk in following else None
+    ctx["events"] = events
+    return render(request, "planner/board.html", ctx)
+
+
+def snapshot(game):
+    events = Event.objects.filter(game=game).order_by("id").prefetch_related("tags")
+    return {e.pk: e for e in events}
+
+
+def fingerprint(game):
+    state = [list(query.order_by("pk").values()) for query in (
+        Event.objects.filter(game=game), Rule.objects.filter(game=game),
+        Event.tags.through.objects.filter(event__game=game), Tag.objects.all(),
+    )]
+    return hashlib.sha256(json.dumps(state, default=str, sort_keys=True).encode()).hexdigest()
+
+
+def format_date(day, clock):
+    if not day:
+        return "待定"
+    return str(day) + (clock.strftime(" %H:%M") if clock else "")
+
+
+def dates(event):
+    start = format_date(event.day, event.clock)
+    if event.end_day or event.end_mode != "manual":
+        return start + " 至 " + format_date(event.end_day, event.end_clock)
+    return start
+
+
+def mutate(action, event, game, data):
+    notices, unlocked = [], set()
+    if action == "versions":
+        schedule.releases(game, data["anchor"], data["rows"], data["clock"])
+    elif action == "generate":
+        notices = schedule.generate(data["selected"], data["rules"])
+    elif action == "new":
+        schedule.create_events(game, data)
+    elif action == "edit":
+        unlocked = schedule.edit(event, data)
+    elif action == "cancel":
+        event.cancelled = not event.cancelled
+        event.save()
+    return notices, unlocked
+
+
+def changeset(action, game, event, data):
+    old = snapshot(game)
+    notices, unlocked = mutate(action, event, game, data)
+    notices.extend(schedule.recalculate(game, old, unlocked))
+    changes = []
+    for key, new in snapshot(game).items():
+        previous = old.get(key)
+        if previous and previous.updated_at == new.updated_at:
+            continue
+        status = "新增" if not previous else "调整"
+        if previous and new.cancelled != previous.cancelled:
+            status = "取消" if new.cancelled else "恢复"
+        changes.append({"event": new, "old": dates(previous) if previous else "",
+                        "new": dates(new), "status": status})
+    return changes, notices
+
+
+ACTIONS = {"versions": "安排版本", "generate": "补关联事件", "new": "新建事件",
+           "edit": "编辑事件", "cancel": "取消或恢复事件"}
+
+
+@staff
+@transaction.atomic
+def work(request, action, pk=None):
+    if action not in ACTIONS or (pk is None and action in ("edit", "cancel")):
+        raise Http404
+    event = get_object_or_404(Event, pk=pk) if pk else None
+    ctx = context(request, event)
+    game = ctx["game"]
+    if not game:
+        return redirect("board")
+    posted = request.POST if request.method == "POST" else None
+    if action == "versions":
+        form = ReleasesForm(game, posted)
+        ctx["anchors"] = {str(e.pk): [e.version, str(e.day)] for e in form.fields["anchor"].queryset}
+        ctx["rows"] = {k: v for k, v in (posted or {}).items() if k.startswith(("label_", "date_"))}
+    elif action == "generate":
+        form = GenerateForm(game, posted)
+    elif action == "cancel":
+        form = forms.Form(posted)
+    else:
+        form = EventForm(posted, event=event)
+    ctx.update(form=form, action=action, heading=ACTIONS[action], event=event, tags=Tag.objects.all())
+    if posted is not None and form.is_valid():
+        # Bind the confirmation to the original input AND current database state.
+        payload = {k: posted.getlist(k) for k in sorted(posted) if k not in ("csrfmiddlewaretoken", "confirm")}
+        baseline = fingerprint(game)
+        try:
+            with transaction.atomic():
+                changes, notices = changeset(action, game, event, form.cleaned_data)
+                outcome = [(c["status"], c["event"].title, c["old"], c["new"]) for c in changes]
+                digest = hashlib.sha256(json.dumps(
+                    [game.pk, action, pk, baseline, payload, outcome, notices], sort_keys=True
+                ).encode()).hexdigest()
+                if "confirm" in posted:
+                    if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
+                        raise ValidationError("数据或输入已变化，请重新预览。")
+                    messages.success(request, f"已保存 {len(changes)} 条日程。")
+                    return redirect(reverse("board") + f"?game={game.pk}")
+                ctx.update(changes=changes, notices=notices, preview=True,
+                           token=signing.dumps(digest, salt="plan"))
+                transaction.set_rollback(True)
+        except signing.BadSignature:
+            form.add_error(None, "预览已过期，请重新预览。")
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        if pk:
+            ctx["event"] = Event.objects.get(pk=pk)
+    return render(request, "planner/work.html", ctx)

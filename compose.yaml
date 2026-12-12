@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    environment:
+      HOYO_SECRET_KEY: ${HOYO_SECRET_KEY:?Set HOYO_SECRET_KEY}
+      HOYO_HOSTS: ${HOYO_HOSTS:-localhost,127.0.0.1}
+      HOYO_SETUP: ${HOYO_SETUP:-0}
+      HOYO_HTTPS: ${HOYO_HTTPS:-0}
+    ports:
+      - "127.0.0.1:${HOYO_PORT:-18741}:8000"
+    volumes:
+      - planner:/data
+volumes:
+  planner:

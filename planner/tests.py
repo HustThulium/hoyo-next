@@ -1,0 +1,244 @@
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.urls import reverse
+
+from . import schedule
+from .models import Event, Game, Kind, Tag
+from .views import snapshot
+
+BASE = date(2036, 12, 16)
+
+
+class PlannerTests(TestCase):
+    def setUp(self):
+        self.game = Game.objects.first()
+        self.board = reverse("board")
+        self.client.force_login(get_user_model().objects.create_superuser("tester"))
+        self.other = Kind.objects.get(code="other")
+        self.new = reverse("work", args=["new"])
+        self.new_data = {
+            "title": "活动", "kind": self.other.pk, "day": str(BASE), "count": "1", "interval": "7",
+            "end_mode": "manual", "tags": "周年庆，联动,周年庆", "characters": "甲、乙",
+        }
+
+    def save(self, url, data, expected=None):
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["form"].errors)
+        if expected is not None:
+            self.assertEqual(len(response.context["changes"]), expected)
+        result = self.client.post(url, dict(data, confirm=response.context["token"]))
+        self.assertEqual(result.status_code, 302, result.content[:200])
+        return response
+
+    def versions(self):
+        schedule.releases(self.game, None, [
+            (f"7.{3+i}", BASE+timedelta(weeks=6*i)) for i in range(3)
+        ], None)
+        return list(Event.objects.order_by("day"))
+
+    def edit(self, e, **kwargs):
+        e.refresh_from_db()
+        url = reverse("edit", args=[e.pk])
+        form = self.client.get(url).context["form"]
+        data = {}
+        for key, value in form.initial.items():
+            if value is True:
+                data[key] = "on"
+            elif value is not None and value is not False:
+                data[key] = str(getattr(value, "pk", value))
+        data.update(kwargs)
+        return self.save(url, data)
+
+    def test_login_and_configuration(self):
+        self.assertContains(self.client.get(self.board), "星布谷地")
+        self.assertEqual(self.client.get(reverse("admin:app_list", args=["planner"])).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.board).status_code, 302)
+        self.assertEqual(self.client.post(self.new, self.new_data).status_code, 302)
+        self.assertEqual(self.client.get(reverse("setup")).status_code, 302)
+
+    def test_plan_five_and_extend(self):
+        data = dict(version="7.3", count=5, weeks=6, day=BASE)
+        for i in range(1,6):
+            data[f"label_{i}"] = f"7.{i+3}"
+            data[f"date_{i}"] = BASE+timedelta(weeks=6*i)
+        url = reverse("work", args=["versions"])
+        self.save(url, data, 6)
+        self.assertEqual(Event.objects.count(), 6)
+        self.assertContains(self.client.post(url, data), "已存在")
+        last = Event.objects.order_by("day").last()
+        self.save(url, dict(anchor=last.pk, count=1, weeks=6, label_1="8.0",
+                            date_1=last.day+timedelta(weeks=6)), 1)
+        self.assertEqual(Event.objects.get(version="8.0").source_id, last.pk)
+
+    def test_batch_generate_retries_and_missing_end(self):
+        a, b, c = self.versions()
+        url = reverse("work", args=["generate"])
+        rules = list(self.game.rule_set.order_by("id").values_list("pk", flat=True))
+        self.save(url, dict(selected=[a.pk,b.pk,c.pk], rules=rules[:2]), 6)
+        payload = dict(selected=[a.pk,b.pk,c.pk], rules=rules)
+        preview = self.save(url, payload, 6)
+        self.assertContains(preview, "结束待定")
+        self.assertEqual(len(self.client.post(url, payload).context["changes"]), 0)
+        last_pool = c.children.get(rule_id=rules[-1])
+        self.assertIsNone(last_pool.end_day)
+        self.save(reverse("work", args=["versions"]), dict(anchor=c.pk, count=1, weeks=6,
+                  label_1="8.0", date_1=c.day+timedelta(weeks=6)))
+        last_pool.refresh_from_db()
+        self.assertEqual(last_pool.end_day, c.day+timedelta(days=41))
+
+    def test_short_cycle_cross_year_independent_pool(self):
+        a,b,c = self.versions()
+        schedule.generate([a,b], self.game.rule_set.all())
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule__name="下半卡池")
+        self.edit(a, duration=35)
+        self.assertEqual(Event.objects.get(pk=c.pk).day, BASE+timedelta(days=77))
+        self.assertEqual(Event.objects.get(pk=b.pk).day, BASE+timedelta(days=35))
+        self.assertEqual(b.children.get(rule__name="版本前瞻").day, BASE+timedelta(days=23))
+        pool.refresh_from_db()
+        self.assertEqual(pool.day, BASE+timedelta(days=21))
+        self.assertEqual(pool.end_day, BASE+timedelta(days=34))
+        self.edit(b,duration=49)
+        self.assertEqual(Event.objects.get(pk=c.pk).day,BASE+timedelta(days=84))
+
+    def test_official_lock_manual_unlock_and_tags(self):
+        a,b,c = self.versions()
+        self.edit(b,official="on")
+        preview = self.edit(a,duration=35)
+        self.assertContains(preview, "已锁定")
+        self.assertEqual(Event.objects.get(pk=c.pk).day,c.day)
+        self.edit(b,locked="")
+        self.edit(b,tags="周年庆")
+        b.refresh_from_db()
+        self.assertTrue(b.official)
+        self.assertFalse(b.locked)
+        self.assertEqual(b.day,BASE+timedelta(days=35))
+        self.edit(a,duration=42)
+        b.refresh_from_db()
+        self.assertEqual(b.day,BASE+timedelta(days=42))
+        self.assertEqual(b.tags.get().name,"周年庆")
+
+    def test_manual_offset_and_fixed_prediction(self):
+        a,b,c = self.versions()
+        schedule.generate([b], [self.game.rule_set.get(name="版本前瞻")])
+        show = b.children.get(rule__isnull=False)
+        self.edit(show,day=b.day-timedelta(days=13),locked="on")
+        self.edit(a,duration=35)
+        show.refresh_from_db()
+        self.assertFalse(show.official)
+        self.assertEqual(show.day,BASE+timedelta(days=29))
+        self.edit(show,locked="")
+        show.refresh_from_db()
+        self.assertEqual(show.day,BASE+timedelta(days=22))
+
+    def test_repeat_chain_and_single_exception(self):
+        self.save(self.new,dict(self.new_data,count=3),3)
+        a,b,c = Event.objects.order_by("day")
+        self.edit(a,day=BASE+timedelta(days=2))
+        b.refresh_from_db()
+        self.assertEqual(b.day,BASE+timedelta(days=9))
+        self.edit(b,day=BASE+timedelta(days=10),single="on")
+        c.refresh_from_db()
+        self.assertEqual(c.day,BASE+timedelta(days=16))
+        self.assertEqual(c.characters,["甲","乙"])
+        self.assertEqual(c.tags.count(),2)
+
+    def test_rejected_dates_rollback(self):
+        a,b,c = self.versions()
+        schedule.generate([a], [self.game.rule_set.get(name="下半卡池")])
+        schedule.recalculate(self.game,{})
+        url = reverse("edit",args=[a.pk])
+        bad = dict(title=a.title, version=a.version, duration=14, day=a.day, end_mode="manual",tags="勿保存")
+        self.assertContains(self.client.post(url,bad),"结束时间早于")
+        self.assertFalse(Tag.objects.exists())
+        self.assertEqual(Event.objects.get(pk=b.pk).offset,42)
+
+    def test_preview_isolated_and_stale(self):
+        view = self.client.post(self.new,self.new_data)
+        self.assertFalse(Event.objects.exists())
+        self.assertFalse(Tag.objects.exists())
+        token = view.context["token"]
+        self.assertContains(self.client.post(self.new,dict(self.new_data,confirm=token,title="改")), "重新预览")
+        self.save(self.new,self.new_data)
+        self.assertContains(self.client.post(self.new,dict(self.new_data,confirm=token)), "重新预览")
+        self.assertEqual(Event.objects.count(),1)
+
+    def test_cancel_preserves_identity(self):
+        self.save(self.new,self.new_data)
+        event = Event.objects.get()
+        url = reverse("cancel",args=[event.pk])
+        for status in (True,False):
+            self.save(url,{})
+            event.refresh_from_db()
+            self.assertEqual(event.cancelled,status)
+
+    def test_cycle_rejected(self):
+        a,b,c = self.versions()
+        a.source = c
+        a.save()
+        with self.assertRaisesMessage(ValidationError,"循环依赖"):
+            schedule.recalculate(self.game, snapshot(self.game))
+
+    def test_same_day_inverted_times(self):
+        data = dict(self.new_data,clock="20:00",end_day=BASE,end_clock="18:00")
+        self.assertContains(self.client.post(self.new,data),"结束时间早于")
+        self.assertFalse(Event.objects.exists())
+
+    def test_lock_only_start_and_adjust_end(self):
+        a, b, _ = self.versions()
+        schedule.generate([a], [self.game.rule_set.get(name="下半卡池")])
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule__isnull=False)
+        self.edit(pool, official="on")
+        self.edit(pool, end_locked="")
+        self.edit(a, duration=35)
+        pool.refresh_from_db()
+        self.assertTrue(pool.locked)
+        self.assertFalse(pool.end_locked)
+        self.assertEqual(pool.end_day, BASE + timedelta(days=34))
+
+    def test_elapsed_start_future_end(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        a, b, c = self.versions()
+        schedule.generate([a], [self.game.rule_set.get(name="下半卡池")])
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule__isnull=False)
+        moment = datetime(2037, 1, 10, tzinfo=ZoneInfo("Asia/Shanghai"))
+        with patch("planner.schedule.timezone.localtime", return_value=moment):
+            self.edit(a, day=BASE + timedelta(days=1))
+        pool.refresh_from_db()
+        self.assertEqual(pool.day, BASE + timedelta(days=21))
+        self.assertEqual(pool.end_day, BASE + timedelta(days=42))
+
+    def test_renaming_and_editing_release_interval(self):
+        a, b, c = self.versions()
+        schedule.generate([b], [self.game.rule_set.get(name="版本前瞻")])
+        self.edit(b, version="8.0", day=BASE + timedelta(days=35))
+        b.refresh_from_db()
+        self.assertEqual(b.offset, 35)
+        self.assertEqual(b.title, "8.0 版本更新")
+        self.assertEqual(b.children.get(rule__isnull=False).title, "8.0 版本前瞻")
+        self.assertEqual(Event.objects.get(pk=c.pk).day, BASE + timedelta(days=77))
+
+    def test_cancelled_rule_cannot_respawn(self):
+        a, b, c = self.versions()
+        rule = self.game.rule_set.get(name="新角色立绘")
+        schedule.generate([b], [rule])
+        event = b.children.get(rule=rule)
+        self.save(reverse("cancel", args=[event.pk]), {})
+        self.assertTrue(schedule.generate([b], [rule]))
+        self.assertTrue(b.children.get(rule=rule).cancelled)
+
+    def test_staff_setup_is_one_time(self):
+        self.client.logout()
+        with patch.dict("os.environ", {"HOYO_SETUP": "1"}):
+            response = self.client.get(reverse("setup"))
+            self.assertRedirects(response, self.board, fetch_redirect_response=False)

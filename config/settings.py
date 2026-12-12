@@ -1,0 +1,55 @@
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA = Path(os.getenv("HOYO_DATA", BASE_DIR / "data"))
+DATA.mkdir(exist_ok=True)
+SECRET_KEY = os.environ["HOYO_SECRET_KEY"]
+DEBUG = os.getenv("HOYO_DEBUG") == "1"
+ALLOWED_HOSTS = os.getenv("HOYO_HOSTS", "localhost,127.0.0.1").split(",")
+SESSION_COOKIE_NAME = "hoyo_session"
+CSRF_COOKIE_NAME = "hoyo_csrf"
+SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = "/hoyo_next/"
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = os.getenv("HOYO_HTTPS") == "1"
+ROOT_URLCONF = "config.urls"
+LOGIN_URL = "/hoyo_next/admin/login/"
+INSTALLED_APPS = [
+    "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
+    "planner",
+]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": [
+        "django.template.context_processors.request",
+        "django.contrib.auth.context_processors.auth",
+        "django.contrib.messages.context_processors.messages",
+    ]},
+}]
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation." + name} for name in (
+        "UserAttributeSimilarityValidator", "MinimumLengthValidator",
+        "CommonPasswordValidator", "NumericPasswordValidator",
+    )
+]
+DATABASES = {"default": {
+    "ENGINE": "django.db.backends.sqlite3", "NAME": DATA / "planner.sqlite3",
+    "OPTIONS": {"timeout": 10, "transaction_mode": "IMMEDIATE"},
+}}
+LANGUAGE_CODE = "zh-hans"
+TIME_ZONE = "Asia/Shanghai"
+USE_TZ = True
+STATIC_URL = "/hoyo_next/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

@@ -1,0 +1,47 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row"><h1>排期工作台</h1><span class="sub">北京时间 · {{ events|length }} 条日程</span></div>
+<div class="row games">
+{% for g in games %}<a class="button {% if g.pk == game.pk %}selected{% endif %}" href="?game={{ g.pk }}">{{ g.name }}</a>{% endfor %}
+</div>
+{% if game %}
+<section>
+<div class="row"><h2>版本排期</h2>
+<a class="button push primary" href="{% url 'work' 'versions' %}?game={{ game.pk }}">＋ 安排版本</a>
+{% if versions %}<a class="button" href="{% url 'work' 'generate' %}?game={{ game.pk }}">补关联事件</a>{% endif %}
+</div>
+{% if versions %}
+<div class="versions">
+{% for v in versions %}<a class="tile" href="{% url 'edit' v.pk %}">
+<div class="row"><strong>{{ v.version }}</strong>{% if v.locked %}<span class="badge">已锁定</span>{% endif %}</div>
+<div>{{ v.day|date:"Y-m-d D" }}</div>
+<span class="sub">{% if v.duration %}持续 {{ v.duration }} 天{% else %}末版 · 可续排{% endif %}{% if v.cancelled %} · 已取消{% endif %}</span>
+</a>{% endfor %}
+</div>
+{% else %}
+<div class="box empty"><h3>从一次已知的版更开始</h3><p>填入版本号和更新日，即可预排后续版本，再按需要生成前瞻、立绘和卡池。</p></div>
+{% endif %}
+</section>
+<section>
+<div class="row"><h2>事件管理</h2><a class="button push" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a></div>
+{% if events %}
+<div class="box list">
+{% for e in events %}
+<a class="entry {% if e.cancelled %}cancelled{% endif %}" href="{% url 'edit' e.pk %}">
+  <span class="when">{{ e.day|date:"Y-m-d D" }}　{{ e.clock|time:"H:i"|default:"时间待定" }}
+    {% if e.end_day %}<small>至 {{ e.end_day|date:"Y-m-d" }} {{ e.end_clock|time:"H:i" }}</small>{% elif e.end_mode != 'manual' %}<small>结束待定</small>{% endif %}
+  </span>
+  <span><strong>{{ e.title }}</strong> {% for t in e.tags.all %}<span class="badge">{{ t }}</span> {% endfor %}
+    <small>{{ e.kind }}{% if e.characters %} · {{ e.characters|join:"、" }}{% endif %}{% if e.series %} · 重复{% endif %}{% if not e.published %} · 草稿{% endif %}</small>
+  </span>
+  <span class="state {% if e.official %}yes{% endif %}">{% if e.cancelled %}已取消{% elif e.official %}已官宣{% else %}预测{% endif %}
+    <small>{% if e.locked %}开始锁定{% elif e.source_id %}跟随{% else %}独立{% endif %}</small>
+  </span>
+  <span class="link">编辑 ›</span>
+</a>
+{% endfor %}
+</div>
+{% else %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
+</section>
+{% else %}<a href="{% url 'admin:planner_game_add' %}">添加首个游戏</a>{% endif %}
+{% endblock %}

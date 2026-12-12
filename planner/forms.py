@@ -1,0 +1,139 @@
+import re
+
+from django import forms
+from django.utils import timezone
+
+from .models import End, Event, Kind, Rule
+from .schedule import next_release
+
+
+def date_field(label, required=True):
+    return forms.DateField(label=label, required=required, widget=forms.DateInput(
+        format="%Y-%m-%d", attrs={"type": "date"}))
+
+
+def clock_field(label):
+    return forms.TimeField(label=label, required=False, widget=forms.TimeInput(
+        format="%H:%M", attrs={"type": "time"}))
+
+
+class ReleasesForm(forms.Form):
+    anchor = forms.ModelChoiceField(label="从已有版本继续", required=False,
+                                   queryset=Event.objects.none(), empty_label="新建起始版本")
+    version = forms.CharField(label="起始版本号", max_length=24, initial="1.0", required=False)
+    day = date_field("起始更新日", required=False)
+    clock = clock_field("更新时刻")
+    count = forms.IntegerField(label="向后生成（个）", min_value=0, max_value=24, initial=5)
+    weeks = forms.IntegerField(label="默认周期（周）", min_value=1, max_value=52, initial=6)
+
+    def __init__(self, game, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        versions = Event.objects.filter(game=game).exclude(version="")
+        self.fields["anchor"].queryset = versions.exclude(
+            pk__in=versions.filter(source__isnull=False).values("source_id")).order_by("-day")
+        self.fields["day"].initial = timezone.localdate
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        anchor = data.get("anchor")
+        if anchor and not data["count"]:
+            raise forms.ValidationError("从末版续排时请至少增加一个版本。")
+        if not anchor and (not data.get("day") or not data.get("version")):
+            raise forms.ValidationError("请填写起始版本号和更新日。")
+        rows = [] if anchor else [(data["version"], data["day"])]
+        try:
+            for i in range(1, data["count"] + 1):
+                rows.append((self.data.get(f"label_{i}", "").strip(),
+                             self.fields["day"].clean(self.data.get(f"date_{i}"))))
+        except forms.ValidationError:
+            raise forms.ValidationError("请检查预排日期。")
+        if not all(v and d for v, d in rows):
+            raise forms.ValidationError("请在预排表中填完全部版本号和日期。")
+        data["rows"] = rows
+        return data
+
+
+class GenerateForm(forms.Form):
+    selected = forms.ModelMultipleChoiceField(label="选择版本", queryset=Event.objects.none(),
+                                              widget=forms.CheckboxSelectMultiple)
+    rules = forms.ModelMultipleChoiceField(label="选择模板项", queryset=Rule.objects.none(),
+                                           widget=forms.CheckboxSelectMultiple)
+
+    def __init__(self, game, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["selected"].queryset = Event.objects.filter(game=game, cancelled=False).exclude(
+            version="").order_by("day")
+        self.fields["selected"].label_from_instance = lambda e: f"{e.version}　{e.day}"
+        self.fields["rules"].queryset = Rule.objects.filter(game=game).order_by("offset", "id")
+        self.fields["rules"].label_from_instance = lambda r: f"{r.name}　{r.offset:+d} 天"
+
+
+def split(text):
+    return list(dict.fromkeys(s.strip() for s in re.split(r"[,，、;；\n]+", text) if s.strip()))
+
+
+class EventForm(forms.Form):
+    title = forms.CharField(label="事件标题", max_length=120)
+    kind = forms.ModelChoiceField(label="类型", queryset=Kind.objects.all(), empty_label=None)
+    version = forms.CharField(label="版本号", max_length=24)
+    duration = forms.IntegerField(label="本版持续天数", min_value=1, max_value=730)
+    day = date_field("开始日期")
+    clock = clock_field("开始时刻")
+    locked = forms.BooleanField(label="锁定开始", required=False)
+    official = forms.BooleanField(label="已官宣", required=False)
+    end_mode = forms.ChoiceField(label="结束依据", choices=End.choices)
+    end_offset = forms.IntegerField(label="结束偏移（天）", min_value=-365, max_value=365,
+                                    initial=0, required=False)
+    end_day = date_field("结束日期", required=False)
+    end_clock = clock_field("结束时刻")
+    end_locked = forms.BooleanField(label="锁定结束", required=False)
+    tags = forms.CharField(label="标签", required=False, max_length=300,
+                           widget=forms.TextInput(attrs={"placeholder": "周年庆，充值活动", "list": "tag-list"}))
+    characters = forms.CharField(label="角色名", required=False, max_length=500,
+                                 widget=forms.TextInput(attrs={"placeholder": "多个名称用逗号分隔"}))
+    note = forms.CharField(label="备注", required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+    link = forms.URLField(label="公告链接", required=False, assume_scheme="https", max_length=200)
+    published = forms.BooleanField(label="标记为发布", required=False)
+    count = forms.IntegerField(label="总次数（含首次）", min_value=1, max_value=52, initial=1)
+    interval = forms.IntegerField(label="重复间隔（天）", min_value=1, max_value=365, initial=7)
+    single = forms.BooleanField(label="只改本次，保留下一次日期", required=False)
+
+    def __init__(self, *args, event=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.event = event
+        self.fields["day"].initial = timezone.localdate
+        if event:
+            self.fields.pop("count")
+            self.fields.pop("interval")
+            self.initial.update({key: getattr(event, key) for key in self.fields
+                                 if key not in ("tags", "characters", "duration", "single")})
+            self.initial["tags"] = "，".join(event.tags.values_list("name", flat=True))
+            self.initial["characters"] = "，".join(event.characters)
+        if not event or not event.series:
+            self.fields.pop("single")
+        if not event or not event.rule_id:
+            self.fields["end_mode"].choices = End.choices[:2]
+        if event and event.version:
+            self.fields["kind"].disabled = True
+            following = next_release(event)
+            if following:
+                self.initial["duration"] = following.offset
+            else:
+                self.fields.pop("duration")
+        else:
+            self.fields.pop("duration")
+            self.fields.pop("version")
+            self.fields["kind"].queryset = Kind.objects.exclude(code="update")
+
+    def clean(self):
+        d = super().clean()
+        d["tags"] = split(d.get("tags", ""))
+        d["characters"] = split(d.get("characters", ""))
+        if any(len(t) > 40 for t in d["tags"]):
+            self.add_error("tags", "每个标签最多 40 字。")
+        d["end_offset"] = d.get("end_offset") or 0
+        if d.get("end_mode") != End.MANUAL and not d.get("end_day"):
+            d["end_locked"] = False
+        return d

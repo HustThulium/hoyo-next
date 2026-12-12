@@ -1,0 +1,9 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<section class="box setup">
+<p class="eyebrow">初次使用</p>
+<h1>创建管理员账号</h1>
+<p>此账号只用于当前开发预览。创建成功后关闭注册入口。</p>
+<form method="post">{% csrf_token %}{{ form.as_div }}<button class="primary">创建并进入排期</button></form>
+</section>
+{% endblock %}

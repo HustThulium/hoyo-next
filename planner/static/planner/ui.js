@@ -1,0 +1,100 @@
+(() => {
+  const form = document.querySelector('#plan');
+  if (!form) return;
+  const field = name => form.elements.namedItem(name);
+  const preview = document.querySelector('#preview');
+  if (preview) {
+    preview.scrollIntoView({block:'nearest'});
+    const invalidate = () => {
+      preview.hidden = true;
+      const submit = preview.querySelector('button');
+      if (submit) submit.disabled = true;
+    };
+    form.addEventListener('input', invalidate);
+    form.addEventListener('change', invalidate);
+  }
+  for (const b of form.querySelectorAll('[data-weeks]')) {
+    b.onclick = () => {
+      field('duration').value = Number(b.dataset.weeks) * 7;
+      field('duration').dispatchEvent(new Event('input', {bubbles:true}));
+    };
+  }
+  if (field('end_mode')) {
+    const sync = () => {
+      const manual = field('end_mode').value === 'manual';
+      document.querySelector('.f-end_offset').hidden = manual;
+      field('end_day').readOnly = !manual && !field('end_locked').checked;
+    };
+    form.addEventListener('change',sync);
+    sync();
+  }
+  const target = document.querySelector('#versions');
+  if (!target) return;
+  const anchors = JSON.parse(document.querySelector('#anchors').textContent);
+  const posted = JSON.parse(document.querySelector('#posted').textContent);
+  const ms = 86400000;
+  const stamp = value => Date.parse(value+'T00:00:00Z');
+  const iso = day => new Date(day).toISOString().slice(0,10);
+  const weekday = d => Number.isFinite(d) ? '周'+'日一二三四五六'[new Date(d).getUTCDay()] : '待定';
+  function build(restore) {
+    const anchor = anchors[field('anchor').value];
+    const [label, date] = anchor || [field('version').value, field('day').value];
+    const n = Math.max(0,Math.min(24,+field('count').value));
+    for (const name of ['version','day']) field(name).parentElement.hidden = Boolean(anchor);
+    target.replaceChildren();
+    let last = stamp(date);
+    let previous;
+    function redraw(from) {
+      const rows = target.children;
+      for (let i=from;i<rows.length;i++) {
+        const row = rows[i], before = rows[i-1];
+        let ts = stamp(row.querySelector('.date').value);
+        if (i>from) {
+          const gap = Math.round(+before.querySelector('.weeks').value * 7);
+          ts = stamp(before.querySelector('.date').value)+gap*ms;
+          row.querySelector('.date').value = Number.isFinite(ts) ? iso(ts) : '';
+        }
+        row.querySelector('small').textContent = weekday(ts);
+      }
+    }
+    for (let i=0;i<=n;i++) {
+      const row = document.createElement('div');
+      row.className = 'version';
+      row.innerHTML = '<label>版本号<input class="label" maxlength="24" required></label>'+
+        '<label>更新日<input class="date" type="date" required></label><small></small>'+
+        (i<n?'<label>持续周数<input type="number" class="weeks" min="0.14" max="104" step="any"></label>':'<span>末版</span>');
+      const title = row.querySelector('.label'), day = row.querySelector('.date');
+      const weeks = row.querySelector('.weeks');
+      if (weeks) {
+        weeks.value = field('weeks').value;
+        weeks.oninput = () => redraw(i);
+      }
+      if (i===0) {
+        title.value = label;
+        day.value = date;
+        title.readOnly = day.readOnly = true;
+      } else {
+        title.name = 'label_'+i;
+        day.name = 'date_'+i;
+        title.value = restore && posted[title.name] || label.replace(/\d+$/, num=>String(Number(num)+i));
+        const d = restore && posted[day.name];
+        day.value = d || (Number.isFinite(last)?iso(last + 7*ms*Number(field('weeks').value)):'');
+        const prev = previous;
+        const syncGap = () => {
+          const diff = (stamp(day.value)-stamp(prev.querySelector('.date').value))/(ms*7);
+          prev.querySelector('.weeks').value = Number.isFinite(diff)? +diff.toFixed(5):'';
+        };
+        day.onchange = () => {syncGap();redraw(i)};
+        syncGap();
+      }
+      last = stamp(day.value);
+      row.querySelector('small').textContent = weekday(last);
+      target.append(row);
+      previous = row;
+    }
+  }
+  for (const key of ['version','anchor','day','count','weeks']) {
+    field(key).addEventListener('input',()=>build(false));
+  }
+  build(true);
+})();
