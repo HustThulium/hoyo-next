@@ -6,6 +6,7 @@
 </div>
 <div class="row games">
 {% for g in games %}<a class="button {% if g.pk == game.pk %}selected{% endif %}" href="?game={{ g.pk }}">{{ g.name }}</a>{% endfor %}
+<a class="button {% if not game %}selected{% endif %}" href="?game=shared">通用事件</a>
 </div>
 {% if game %}
 <section>
@@ -26,10 +27,40 @@
 <div class="box empty"><h3>从一次已知的版更开始</h3><p>填入版本号和更新日，即可预排后续版本，再按需要生成前瞻、立绘和卡池。</p></div>
 {% endif %}
 </section>
+{% else %}
 <section>
-<div class="row"><h2>事件管理</h2><a class="button push" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a></div>
+  <div class="row">
+    <h2>跨游戏版更对照</h2>
+    <a class="button primary push" href="{% url 'work' 'new' %}?game=shared">＋ 新增通用事件</a>
+  </div>
+  {% if reference %}
+  <form class="row compare" method="get">
+    <input type="hidden" name="game" value="shared">
+    <label for="ref">参考日期</label>
+    <select name="ref" id="ref">
+      {% for item in references %}<option value="{{ item.pk }}"{% if item == reference %} selected{% endif %}>{{ item.day|date:"Y-m-d" }} · {{ item.title }}</option>{% endfor %}
+    </select>
+    <button>对照</button>
+  </form>
+  <p>按北京时间列出各游戏前后最近的版更及同日更新。包含草稿和已官宣版本，不含已取消的记录。</p>
+  <div class="box timeline">
+    {% for item in timeline %}
+    <a class="compare-row{% if not item.game_id %} reference{% endif %}" href="{% url 'edit' item.pk %}">
+      <span>{{ item.day|date:"Y-m-d D" }}</span>
+      <strong>{% if item.game_id %}{{ item.game.name }}　{{ item.version }}{% else %}{{ item.title }}{% endif %}</strong>
+      <span>{{ item.relative|default:"参考日" }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="box empty">添加春节等不属于特定游戏的日程后，可在这里对照各游戏的版本更新日期。</div>
+  {% endif %}
+</section>
+{% endif %}
+<section>
+<div class="row"><h2>{% if game %}事件管理{% else %}通用事件管理{% endif %}</h2>{% if game %}<a class="button push" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a>{% endif %}</div>
 {% if events %}
-<div id="event-board" data-url="{% url 'status' game.pk %}">
+<div id="event-board" data-url="{% if game %}{% url 'status' game.pk %}{% else %}{% url 'shared_status' %}{% endif %}">
   {% csrf_token %}
   <div class="bulk-bar">
     <label class="check"><input type="checkbox" id="pick-all">全选</label>
@@ -71,7 +102,7 @@
           {% if e.next_release %} · 截止关联 {{ e.next_release.version }}{% endif %}</small>
         </div>
       </div>
-      <div class="when{% if e.expired %} expired{% endif %}" data-expiry="{{ e.expiry|date:'U' }}">{{ e.day|date:"Y-m-d D" }}　{{ e.clock|time:"H:i"|default:"时间待定" }}
+      <div class="when{% if e.expired %} expired{% endif %}" data-expiry="{{ e.expiry|date:'U' }}">{{ e.day|date:"Y-m-d D" }}　{% if not game and not e.clock %}全天{% else %}{{ e.clock|time:"H:i"|default:"时间待定" }}{% endif %}
         {% if e.end_day %}<small>至 {{ e.end_day|date:"Y-m-d" }} {{ e.end_clock|time:"H:i" }}</small>{% elif e.end_mode != 'manual' %}<small>结束待定</small>{% endif %}
         <small class="past-note">已过期</small>
       </div>
@@ -88,7 +119,8 @@
   <div class="box empty" id="hidden-events" hidden>日程均已官宣。<button class="quiet" id="restore-official">显示全部</button></div>
 </div>
 <script defer src="{% static 'planner/board.js' %}?v=2"></script>
-{% else %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
+{% elif game %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
+{% if game %}
 <div class="append-version">
   {% if last and not last.cancelled %}
     <form method="post" action="{% url 'extend' last.pk %}">{% csrf_token %}
@@ -104,6 +136,6 @@
     </a>
   {% endif %}
 </div>
+{% endif %}
 </section>
-{% else %}<a href="{% url 'admin:planner_game_add' %}">添加首个游戏</a>{% endif %}
 {% endblock %}

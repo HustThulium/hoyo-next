@@ -402,3 +402,52 @@ class PlannerTests(TestCase):
         self.assertContains(page, 'id="show-official"')
         self.assertContains(page, 'class="when expired"', count=1)
         self.assertNotContains(page, 'class="release-day expired"')
+
+    def test_shared_lifecycle_and_game_isolation(self):
+        game_event = self.versions()[0]
+        shared = self.new + "?game=shared"
+        self.save(shared, dict(self.new_data, title="春节", count=2), 2)
+        first, second = Event.objects.filter(game=None).order_by("day")
+        self.assertEqual(second.source, first)
+        self.assertNotContains(self.client.get(self.board), "春节")
+        self.assertEqual(self.client.get(reverse("work", args=["versions"]) + "?game=shared").status_code, 404)
+        self.edit(first, day=BASE+timedelta(days=1))
+        second.refresh_from_db()
+        self.assertEqual(second.day, BASE+timedelta(days=8))
+        first.refresh_from_db()
+        self.assertEqual(self.status([first], published=True).status_code, 409)
+        payload = {"revisions": {str(first.pk): first.updated_at.isoformat()}, "changes": {"published": True}}
+        self.assertEqual(self.client.post(reverse("shared_status"), payload, content_type="application/json").status_code, 200)
+        self.save(reverse("cancel", args=[first.pk]), {}, 1)
+        self.assertEqual(self.client.get(self.board+"?game=shared").context["reference"], second)
+        game_event.refresh_from_db()
+        self.assertFalse(game_event.published)
+        self.assertEqual(game_event.day, BASE)
+
+    def test_cross_game_comparison(self):
+        a,b,c = self.versions()
+        other = Game.objects.last()
+        schedule.releases(other, None, [("1.0",BASE), ("1.1", b.day), ("1.2", c.day)], None)
+        other.event_set.filter(version="1.2").update(cancelled=True)
+        self.save(self.new+"?game=shared", dict(self.new_data, title="春节", day=b.day), 1)
+        ref = Event.objects.get(game=None)
+        page = self.client.get(self.board + f"?game=shared&ref={ref.pk}")
+        self.assertContains(page, "<span>同日</span>", count=2)
+        self.assertContains(page, "早 42 天", count=2)
+        self.assertContains(page, "晚 42 天", count=1)
+        self.assertNotContains(page, "安排版本")
+        self.assertNotContains(page, "续排")
+        self.assertEqual(len(page.context["timeline"]), 6)
+        self.edit(a, duration=35)
+        ref.refresh_from_db()
+        self.assertEqual(ref.day, b.day)
+        self.assertContains(self.client.get(self.board+"?game=shared"), "早 7 天")
+
+    def test_shared_reference_selection_and_nearest_dates(self):
+        a, b, c = self.versions()
+        for day in (a.day, c.day):
+            self.save(self.new+"?game=shared", dict(self.new_data, day=day), 1)
+        shared = Event.objects.filter(game=None).last()
+        page = self.client.get(self.board+f"?game=shared&ref={shared.pk}")
+        self.assertEqual(page.context["timeline"], [b, shared, c])
+        self.assertEqual(page.context["reference"], shared)

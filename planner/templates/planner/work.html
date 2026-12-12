@@ -1,6 +1,6 @@
 {% extends "planner/base.html" %}
 {% block content %}
-<div class="row"><a href="{% url 'board' %}?game={{ game.pk }}">‹ {{ game }}</a><span class="sub">北京时间</span></div>
+<div class="row"><a href="{% url 'board' %}?game={{ scope }}">‹ {{ game|default:"通用事件" }}</a><span class="sub">北京时间</span></div>
 <div class="row"><h1>{{ heading }}</h1>
 {% if action == 'edit' %}<a href="{% url 'cancel' event.pk %}" class="push">{% if event.cancelled %}恢复事件{% else %}取消事件{% endif %}</a>{% endif %}
 {% if action == 'generate' %}<a class="push" href="{% url 'admin:planner_rule_changelist' %}?game__id__exact={{ game.pk }}">管理模板</a>{% endif %}
@@ -33,6 +33,7 @@
   <h2>{{ event.title }} · {{ event.day|date:"Y-m-d" }}</h2>
   <p>{% if event.cancelled %}恢复后仍沿用原有的时间关联。{% else %}取消后保留记录和时间关联，批量补齐时不会重复生成。{% endif %}</p>
 {% else %}
+  {% if not game %}<p>通用事件独立于所有游戏。春节等全天事件只填日期即可，保存后可对照各游戏版更。每年日期不同的节日请逐年添加。</p>{% endif %}
   {% if event.source %}<p>跟随 {{ event.source.title }} · {{ event.source.day|date:"Y-m-d" }}，偏移 {{ event.offset }} 天。单独修改日期会更新偏移。</p>{% endif %}
   <div class="fields">
     {% for field in form %}<div class="f-{{ field.name }}">
@@ -44,7 +45,7 @@
   <p>首次标为已官宣时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>
 {% endif %}
 <div class="row"><button type="submit" class="{% if action != 'extend' or not preview %}primary{% endif %}">{% if action == 'extend' and preview %}重新预览{% else %}预览变更{% endif %}</button>
-<a href="{% url 'board' %}?game={{ game.pk }}">返回</a></div>
+<a href="{% url 'board' %}?game={{ scope }}">返回</a></div>
 </div>
 {% if preview %}<section class="box" id="preview" aria-live="polite">
 <h2>变更预览 · {{ changes|length }} 条</h2>

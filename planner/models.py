@@ -57,7 +57,7 @@ class Rule(models.Model):
 
 
 class Event(models.Model):
-    game = models.ForeignKey(Game, models.PROTECT)
+    game = models.ForeignKey(Game, models.PROTECT, null=True, blank=True)
     kind = models.ForeignKey(Kind, models.PROTECT)
     title = models.CharField(max_length=120)
     version = models.CharField(max_length=24, blank=True)
@@ -89,6 +89,10 @@ class Event(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=Q(game__isnull=False) | Q(version="", rule__isnull=True, end_mode__in=[End.MANUAL, End.START]),
+                name="shared_events_not_releases",
+            ),
             models.UniqueConstraint(fields=["game", "version"], condition=~Q(version=""), name="game_version"),
             models.UniqueConstraint(fields=["source"], condition=~Q(version=""), name="one_successor"),
             models.UniqueConstraint(fields=["source", "rule"], name="once_per_version"),

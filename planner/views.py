@@ -15,13 +15,13 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.timezone import get_default_timezone, now
+from django.utils.timezone import get_default_timezone, localdate, now
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import schedule
 from .forms import EventForm, ExtendForm, GenerateForm, ReleasesForm, increment_version
-from .models import End, Event, Game, Rule, Tag
+from .models import End, Event, Game, Kind, Rule, Tag
 
 
 def needs_setup():
@@ -55,10 +55,40 @@ def staff(view):
 
 def context(request, event=None):
     games = list(Game.objects.order_by("pk"))
-    if not games:
-        return {"games": [], "game": None}
-    game = event.game if event else next((g for g in games if str(g.pk) == request.GET.get("game")), games[0])
-    return {"games": games, "game": game}
+    if event is not None:
+        game = event.game
+    elif request.GET.get("game") == "shared":
+        game = None
+    elif "game" in request.GET:
+        game = next((g for g in games if str(g.pk) == request.GET["game"]), None)
+        if not game:
+            raise Http404
+    else:
+        game = games[0] if games else None
+    return {"games": games, "game": game, "scope": game.pk if game else "shared"}
+
+
+def comparison(events, selected):
+    references = [event for event in events if not event.cancelled]
+    if not references:
+        return {}
+    today = localdate()
+    reference = next((e for e in references if str(e.pk) == selected), None)
+    if not reference:
+        reference = min(references, key=lambda e: abs((e.day - today).days))
+    # Take the closest release on each side for every game, including any same-day releases.
+    nearest = {}
+    releases = Event.objects.filter(cancelled=False, game__isnull=False).exclude(
+        version="").select_related("game").order_by("day", "pk")
+    for release in releases:
+        delta = (release.day - reference.day).days
+        key = (release.game_id, "before" if delta < 0 else "after" if delta > 0 else release.pk)
+        if delta > 0 and key in nearest:
+            continue
+        release.relative = f"早 {-delta} 天" if delta < 0 else f"晚 {delta} 天" if delta else "同日"
+        nearest[key] = release
+    timeline = sorted([reference, *nearest.values()], key=lambda e: (e.day, e.game_id or 0, e.pk))
+    return {"references": references, "reference": reference, "timeline": timeline}
 
 
 def board_groups(events, following):
@@ -117,6 +147,8 @@ def board(request):
         ctx.update(last=last, suggestion=increment_version(last.version))
     ctx["events"] = events
     ctx["groups"] = board_groups(events, following)
+    if not ctx["game"]:
+        ctx.update(comparison(events, request.GET.get("ref")))
     return render(request, "planner/board.html", ctx)
 
 
@@ -234,8 +266,8 @@ def work(request, action, pk=None):
     event = get_object_or_404(Event, pk=pk) if pk else None
     ctx = context(request, event)
     game = ctx["game"]
-    if not game:
-        return redirect("board")
+    if not game and action not in ("new", "edit", "cancel"):
+        raise Http404
     posted = request.POST if request.method == "POST" else None
     if action == "versions":
         form = ReleasesForm(game, posted)
@@ -255,7 +287,11 @@ def work(request, action, pk=None):
         form = forms.Form(posted)
     else:
         form = EventForm(posted, event=event)
+        if not game and not event:
+            form.initial["kind"] = Kind.objects.filter(code="other").first()
     ctx.update(form=form, action=action, heading=ACTIONS[action], event=event, tags=Tag.objects.all())
+    if not game and action == "new":
+        ctx["heading"] = "新增通用事件"
     if posted is not None and form.is_valid():
         # Bind the confirmation to the original input AND current database state.
         payload = {k: posted.getlist(k) for k in sorted(posted) if k not in ("csrfmiddlewaretoken", "confirm")}
@@ -265,13 +301,15 @@ def work(request, action, pk=None):
                 changes, notices = changeset(action, game, event, form.cleaned_data)
                 outcome = [(c["status"], c["event"].title, c["old"], c["new"]) for c in changes]
                 digest = hashlib.sha256(json.dumps(
-                    [game.pk, action, pk, baseline, payload, outcome, notices], sort_keys=True
+                    [ctx["scope"], action, pk, baseline, payload, outcome, notices], sort_keys=True
                 ).encode()).hexdigest()
                 if "confirm" in posted:
                     if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
                         raise ValidationError("数据或输入已变化，请重新预览。")
                     messages.success(request, f"已保存 {len(changes)} 条日程。")
-                    target = reverse("board") + f"?game={game.pk}"
+                    target = reverse("board") + f"?game={ctx['scope']}"
+                    if not game and changes:
+                        target += f"&ref={changes[0]['event'].pk}"
                     if action == "extend":
                         target += f"#entry-{schedule.next_release(event).pk}"
                     return redirect(target)
