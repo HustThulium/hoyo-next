@@ -63,6 +63,16 @@ class Removal(models.Model):
     successor_offset = models.IntegerField(null=True)
 
 
+class ChangeBatch(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    label = models.CharField(max_length=160)
+    before = models.JSONField()
+    after = models.JSONField()
+    dependencies = models.JSONField(default=dict)
+    merged = models.JSONField(default=dict)
+    undo_of = models.OneToOneField("self", models.PROTECT, related_name="reversal", null=True)
+
+
 class ActiveEvents(models.Manager):
     def get_queryset(self):
         return super().get_queryset().filter(removal__isnull=True)

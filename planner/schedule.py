@@ -190,7 +190,35 @@ def restore_from_bin(event):
         member.save(update_fields=["removal", "updated_at"])
 
 
-def recalculate(game, original, unlocked=(), changed_successor_of=None):
+def bulk_edit(rows, data):
+    now = timezone.localtime()
+    days = data["shift"] or 0
+    for item in rows:
+        clock = data["clock"] or item.clock
+        changed = days or clock != item.clock
+        if changed:
+            past = item.day < now.date() or (item.day == now.date() and item.clock and item.clock <= now.time())
+            if item.locked or past or (days and item.end_day and item.end_locked):
+                raise ValidationError(f"「{item.title}」已锁定或已发生，请单独编辑或取消勾选。")
+            item.day = plus(item.day, days)
+            item.clock = clock
+            if days and item.end_day and item.end_mode == End.MANUAL:
+                item.end_day = plus(item.end_day, days)
+        if data["link"] and item.link != data["link"]:
+            item.link = data["link"]
+            changed = True
+        names = [tag.name for tag in item.tags.all()]
+        new = list(dict.fromkeys([n for n in names if n not in data["remove"]] + data["add"]))
+        if new != names:
+            if len("，".join(new)) > 300:
+                raise ValidationError(f"「{item.title}」的标签总长将超过 300 字。")
+            set_tags(item, new)
+            changed = True
+        if changed:
+            item.save()
+
+
+def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=()):
     """Starts form a DAG. Ends depend only on starts and run in a second pass."""
     items = {e.pk: e for e in Event.objects.filter(game=game)}
     if any(e.source_id and e.source_id not in items for e in items.values()):
@@ -232,6 +260,10 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None):
         if key not in changed and e.source_id not in changed:
             continue
         source = items[e.source_id]
+        # The parent has already moved in topological order. Selected descendants
+        # use their requested absolute day, so a group shift is applied only once.
+        if key in shifted:
+            e.offset = (e.day - source.day).days
         if (e.version or e.series) and e.offset <= 0:
             raise ValidationError("版本或重复事件必须晚于前一项。")
         update(e, "start", plus(source.day, e.offset))

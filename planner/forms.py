@@ -4,7 +4,7 @@ from django import forms
 from django.http import QueryDict
 from django.utils import timezone
 
-from .models import End, Event, Kind, Rule
+from .models import End, Event, Kind, Rule, Tag
 from .schedule import next_release, plus
 
 
@@ -119,6 +119,53 @@ class GenerateForm(forms.Form):
 
 def split(text):
     return list(dict.fromkeys(s.strip() for s in re.split(r"[,，、;；\n]+", text) if s.strip()))
+
+
+def copy_initial(event):
+    initial = {key: getattr(event, key) for key in ("kind", "day", "clock", "note")}
+    initial.update(title=event.title[:115] + "（副本）", tags="，".join(t.name for t in event.tags.all()),
+                   characters="，".join(event.characters), end_mode=End.MANUAL)
+    if event.end_day:
+        initial.update(end_mode=End.START, end_offset=(event.end_day - event.day).days,
+                       end_clock=event.end_clock)
+    return initial
+
+
+class BulkForm(forms.Form):
+    selection = forms.JSONField(widget=forms.HiddenInput)
+    shift = forms.IntegerField(label="日期平移（天）", min_value=-365, max_value=365,
+                               required=False, initial=0)
+    clock = clock_field("统一开始时刻")
+    add = forms.CharField(label="添加标签", max_length=300, required=False,
+                          widget=forms.TextInput(attrs={"list": "tag-list"}))
+    remove = forms.CharField(label="移除标签", max_length=300, required=False,
+                             widget=forms.TextInput(attrs={"list": "tag-list"}))
+    link = forms.URLField(label="统一公告链接", required=False, assume_scheme="https", max_length=200)
+
+    def clean(self):
+        d = super().clean()
+        for field in ("add", "remove"):
+            d[field] = split(d.get(field, ""))
+            if any(len(name) > 40 for name in d[field]):
+                self.add_error(field, "每个标签最多 40 字。")
+        if self.errors:
+            return d
+        if set(d["add"]) & set(d["remove"]):
+            raise forms.ValidationError("不能同时添加和移除同一标签。")
+        if not any(d.get(k) for k in ("shift", "clock", "add", "remove", "link")):
+            raise forms.ValidationError("请至少设置一项修改。")
+        return d
+
+
+class MergeForm(forms.Form):
+    source_tag = forms.ModelChoiceField(label="要合并的标签", queryset=Tag.objects.all())
+    target_tag = forms.ModelChoiceField(label="保留的标签", queryset=Tag.objects.all())
+
+    def clean(self):
+        d = super().clean()
+        if d.get("source_tag") and d["source_tag"] == d.get("target_tag"):
+            raise forms.ValidationError("请选择两个不同的标签。")
+        return d
 
 
 class EventForm(forms.Form):

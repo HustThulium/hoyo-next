@@ -8,6 +8,14 @@
 {% for g in games %}<a class="button {% if g.pk == game.pk %}selected{% endif %}" href="?game={{ g.pk }}">{{ g.name }}</a>{% endfor %}
 <a class="button {% if not game %}selected{% endif %}" href="?game=shared">通用事件</a>
 </div>
+{% if soon or short_schedule %}
+<div class="reminders">
+  {% if soon %}<details id="pending"{% if not pending %} hidden{% endif %}><summary>未来 7 天待确认 <b>{{ pending|length }}</b></summary>
+    {% for e in soon %}<a data-pending="{{ e.pk }}" href="{% url 'edit' e.pk %}"{% if e.official %} hidden{% endif %}><time>{{ e.day|date:"m-d D" }}</time>{{ e.title }}<small{% if e.published %} hidden{% endif %}>草稿</small></a>{% endfor %}
+  </details>{% endif %}
+  {% if short_schedule %}<a href="#append-version">{% if horizon %}版更仅排到 {{ horizon|date:"Y-m-d" }}，覆盖不足 6 周{% else %}暂无有效版更{% endif %} · 续排 ↓</a>{% endif %}
+</div>
+{% endif %}
 {% if game %}
 <section>
 <div class="row"><h2>版本排期</h2>
@@ -59,7 +67,9 @@
 {% endif %}
 <section>
 <div class="row"><h2>{% if game %}事件管理{% else %}通用事件管理{% endif %}</h2>
-  <a class="push" href="{% url 'recycle_bin' %}">回收站{% if bin_count %}（{{ bin_count }}）{% endif %}</a>
+  <a class="push" href="{% url 'journal' %}" id="journal">修改历史</a>
+  <a href="{% url 'work' 'merge' %}?game={{ scope }}">合并标签</a>
+  <a href="{% url 'recycle_bin' %}">回收站{% if bin_count %}（{{ bin_count }}）{% endif %}</a>
   {% if game %}<a class="button" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a>{% endif %}
 </div>
 {% if events %}
@@ -76,6 +86,9 @@
         <option value="">发布不变</option><option value="1">设为已发布</option><option value="0">改为草稿</option>
       </select>
       <button class="primary" id="apply-bulk" disabled>应用</button>
+      <form method="post" action="{% url 'work' 'bulk' %}?game={{ scope }}" id="bulk-edit">
+        {% csrf_token %}<input type="hidden" name="selection"><button name="open" value="1">批量编辑</button>
+      </form>
       <button class="quiet" id="clear-picks">取消选择</button>
     </div>
     <span id="hint" class="sub">点击状态即可切换，勾选后可批量设置</span>
@@ -115,6 +128,7 @@
       </div>
       <small class="locks" data-free="{% if e.source_id %}跟随{% else %}独立{% endif %}">{% if e.locked and e.end_locked %}起止锁定{% elif e.locked %}开始锁定{% elif e.end_locked %}结束锁定{% elif e.source_id %}跟随{% else %}独立{% endif %}</small>
       <div class="actions"><a href="{% url 'edit' e.pk %}">编辑</a>
+        {% if not e.version %}<a href="{% url 'copy' e.pk %}" aria-label="复制 {{ e.title }}">复制</a>{% endif %}
         <a class="danger" aria-label="删除 {{ e.title }}" href="{% url 'trash' e.pk %}">删除</a>
       </div>
     </div>
@@ -123,10 +137,10 @@
   {% endfor %}
   <div class="box empty" id="hidden-events" hidden>日程均已确认。<button class="quiet" id="restore-official">显示全部</button></div>
 </div>
-<script defer src="{% static 'planner/board.js' %}?v=3"></script>
+<script defer src="{% static 'planner/board.js' %}?v=4"></script>
 {% elif game %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
 {% if game %}
-<div class="append-version">
+<div class="append-version" id="append-version">
   {% if last and not last.cancelled %}
     <form method="post" action="{% url 'extend' last.pk %}">{% csrf_token %}
       <button name="suggest" value="1" class="add-version">

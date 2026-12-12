@@ -11,7 +11,8 @@ from django.contrib.auth import get_user_model, login
 from django.contrib.auth.forms import UserCreationForm
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import Http404, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,9 +21,10 @@ from django.utils.timezone import get_default_timezone, localdate, now
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import schedule
-from .forms import EventForm, ExtendForm, GenerateForm, ReleasesForm, increment_version
-from .models import End, Event, Game, Kind, Rule, Tag
+from . import history, schedule
+from .forms import (BulkForm, EventForm, ExtendForm, GenerateForm, MergeForm, ReleasesForm,
+                    copy_initial, increment_version)
+from .models import ChangeBatch, End, Event, Game, Kind, Rule, Tag
 
 
 def needs_setup():
@@ -143,6 +145,49 @@ def recycle_bin(request):
 
 
 @staff
+def journal(request):
+    batches = ChangeBatch.objects.select_related("reversal").order_by("-pk")
+    page = Paginator(batches, 20).get_page(request.GET.get("page"))
+    games = dict(Game.objects.values_list("pk", "name"))
+    for batch in page:
+        first = next(iter(batch.after.values()))
+        batch.scope = "跨游戏" if batch.merged else games.get(first["game_id"], "通用事件")
+        batch.title = first["title"]
+    return render(request, "planner/journal.html", {"page": page, "heading": "修改历史"})
+
+
+@staff
+@transaction.atomic
+def batch_detail(request, pk):
+    batch = get_object_or_404(ChangeBatch, pk=pk)
+    ctx = {"batch": batch, "details": list(history.details(batch)), "heading": "变更详情"}
+    if batch.undo_of_id or hasattr(batch, "reversal"):
+        ctx["blocked"] = "这是撤销操作的记录。" if batch.undo_of_id else "该批次已撤销。"
+    else:
+        current = history.capture()
+        try:
+            # Exercise the exact same constraints in preview and commit.
+            with transaction.atomic():
+                if request.method == "POST":
+                    if signing.loads(request.POST.get("confirm", ""), salt="undo", max_age=900) != pk:
+                        raise ValidationError("批次不匹配，请重新打开详情。")
+                history.undo(batch, current)
+                if request.method == "POST":
+                    history.record(f"撤销 #{pk} · {batch.label}", current, undo_of=batch)
+                    messages.success(request, f"已撤销第 {pk} 批修改。")
+                    return redirect("journal")
+                transaction.set_rollback(True)
+                ctx["token"] = signing.dumps(pk, salt="undo")
+        except ValidationError as exc:
+            ctx["blocked"] = "；".join(exc.messages)
+        except signing.BadSignature:
+            ctx["blocked"] = "确认已过期，请重新打开详情。"
+        except IntegrityError:
+            ctx["blocked"] = "原版本号、模板或关联位置已被占用，无法撤销。"
+    return render(request, "planner/batch.html", ctx)
+
+
+@staff
 def board(request):
     ctx = context(request)
     events = Event.objects.filter(game=ctx["game"]).select_related("kind", "source").prefetch_related(
@@ -159,6 +204,13 @@ def board(request):
         last = ctx["versions"][-1]
         ctx.update(last=last, suggestion=increment_version(last.version))
     ctx["events"] = events
+    today = localdate(current)
+    ctx["soon"] = [e for e in events if not e.cancelled and not e.expired
+                   and today <= e.day < today + timedelta(days=7)]
+    ctx["pending"] = [e for e in ctx["soon"] if not e.official]
+    horizon = max((e.day for e in ctx["versions"] if not e.cancelled), default=None)
+    ctx["short_schedule"] = bool(ctx["versions"] and (not horizon or horizon < today + timedelta(days=42)))
+    ctx["horizon"] = horizon
     ctx["bin_count"] = removed_roots().count()
     ctx["groups"] = board_groups(events, following)
     if not ctx["game"]:
@@ -184,12 +236,14 @@ def status(request, game_id):
             or not isinstance(revisions, dict) or not revisions
             or any(not k.isascii() or not k.isdecimal() or len(k) > 18 for k in revisions)):
         return invalid
-    events = list(Event.objects.filter(game_id=game_id, cancelled=False, pk__in=revisions.keys()))
+    events = list(Event.objects.filter(game_id=game_id, cancelled=False,
+                                       pk__in=revisions.keys()).prefetch_related("tags"))
     if len(events) != len(revisions) or any(
         e.updated_at.isoformat() != revisions.get(str(e.pk)) for e in events
     ):
         return JsonResponse({"error": "所选事件已变化或不可编辑。本次未保存，请刷新列表。"}, status=409)
 
+    original = history.capture(events)
     results = []
     for e in events:
         was_official = e.official
@@ -204,7 +258,8 @@ def status(request, game_id):
             "official": e.official, "published": e.published, "announcementChanged": e.official != was_official,
             "locked": e.locked, "endLocked": e.end_locked,
         })
-    return JsonResponse({"events": results})
+    batch = history.record("批量设置状态" if len(events) > 1 else "切换状态", original, events=events)
+    return JsonResponse({"events": results, "batch": batch.pk if batch else None})
 
 
 def snapshot(game):
@@ -241,8 +296,10 @@ def mutate(action, event, game, data):
         schedule.extend_release(event, data)
     elif action == "generate":
         notices = schedule.generate(data["selected"], data["rules"])
-    elif action == "new":
+    elif action in ("new", "copy"):
         schedule.create_events(game, data)
+    elif action == "bulk":
+        schedule.bulk_edit(data["rows"], data)
     elif action == "edit":
         unlocked = schedule.edit(event, data)
     elif action == "cancel":
@@ -255,11 +312,35 @@ def mutate(action, event, game, data):
     return notices, unlocked
 
 
+def merge_tags(data):
+    source, target = data["source_tag"], data["target_tag"]
+    rows = Event.all_objects.filter(tags=source).select_related("game").prefetch_related("tags")
+    changes = []
+    for item in rows:
+        old = [t.name for t in item.tags.all()]
+        names = list(dict.fromkeys(target.name if n == source.name else n for n in old))
+        if len("，".join(names)) > 300:
+            raise ValidationError(f"「{item.title}」合并后标签总长将超过 300 字。")
+        item.tags.add(target)
+        item.save(update_fields=["updated_at"])
+        scope = str(item.game or "通用事件")
+        if item.removal_id:
+            scope += " · 回收站"
+        changes.append({"event": item, "old": "、".join(old), "new": "、".join(names), "status": scope})
+    if not changes:
+        raise ValidationError("原标签没有关联事件，无需合并。")
+    source.delete()
+    return changes, []
+
+
 def changeset(action, game, event, data):
+    if action == "merge":
+        return merge_tags(data)
     old = snapshot(game)
     notices, unlocked = mutate(action, event, game, data)
     predecessor = event.source_id if action in ("trash", "restore") and event.version else None
-    notices.extend(schedule.recalculate(game, old, unlocked, predecessor))
+    shifted = {e.pk for e in data["rows"]} if action == "bulk" and data["shift"] else set()
+    notices.extend(schedule.recalculate(game, old, unlocked, predecessor, shifted))
     changes = []
     current = snapshot(game)
     for key, previous in old.items():
@@ -275,29 +356,61 @@ def changeset(action, game, event, data):
             status = "还原"
         if previous and new.cancelled != previous.cancelled:
             status = "取消" if new.cancelled else "恢复"
+        extra = []
+        if previous:
+            old_tags = "、".join(t.name for t in previous.tags.all())
+            new_tags = "、".join(t.name for t in new.tags.all())
+            if old_tags != new_tags:
+                extra.append(f"标签 {old_tags or '无'} → {new_tags or '无'}")
+            if previous.link != new.link:
+                extra.append(f"公告链接 {previous.link or '无'} → {new.link or '无'}")
         changes.append({"event": new, "old": dates(previous) if previous else "",
-                        "new": dates(new), "status": status})
+                        "new": dates(new), "status": status, "extra": extra})
     return changes, notices
 
 
 ACTIONS = {"versions": "安排版本", "extend": "续排下一版", "generate": "补关联事件", "new": "新建事件",
+           "copy": "复制事件", "bulk": "批量编辑", "merge": "合并标签",
            "edit": "编辑事件", "cancel": "取消或恢复事件", "trash": "删除事件", "restore": "还原事件"}
 
 
 @staff
 @transaction.atomic
 def work(request, action, pk=None):
-    if action not in ACTIONS or (pk is None and action not in ("new", "versions", "generate")):
+    if action not in ACTIONS or (pk is None and action not in ("new", "versions", "generate", "bulk", "merge")):
         raise Http404
     recycle = action in ("trash", "restore")
     source = removed_roots() if action == "restore" else Event.objects.all()
     event = get_object_or_404(source, pk=pk) if pk else None
     ctx = context(request, event)
     game = ctx["game"]
-    if not game and not recycle and action not in ("new", "edit", "cancel"):
+    if not game and not recycle and action not in ("new", "edit", "cancel", "copy", "bulk", "merge"):
         raise Http404
     posted = request.POST if request.method == "POST" else None
-    if action == "versions":
+    if action == "copy":
+        if event.version:
+            raise Http404
+        form = EventForm(posted, initial=copy_initial(event))
+    elif action == "bulk":
+        try:
+            revisions = json.loads((posted or {}).get("selection", "null"))
+            if (not isinstance(revisions, dict) or not revisions or
+                    any(not k.isascii() or not k.isdecimal() or len(k) > 18 for k in revisions)):
+                raise ValueError
+        except ValueError:
+            raise Http404
+        rows = list(Event.objects.filter(game=game, cancelled=False, pk__in=revisions)
+                    .order_by("day", "pk").prefetch_related("tags"))
+        if len(rows) != len(revisions) or any(revisions.get(str(e.pk)) != e.updated_at.isoformat() for e in rows):
+            messages.error(request, "所选日程已变化或不可编辑，请重新选择。")
+            return redirect(reverse("board") + f"?game={ctx['scope']}")
+        ctx["selected"] = rows
+        if "open" in posted:
+            posted = None
+        form = BulkForm(posted, initial={"selection": revisions})
+    elif action == "merge":
+        form = MergeForm(posted)
+    elif action == "versions":
         form = ReleasesForm(game, posted)
         if request.GET.get("single") == "1":
             form.initial["count"] = 0
@@ -330,22 +443,33 @@ def work(request, action, pk=None):
         # Bind the confirmation to the original input AND current database state.
         payload = {k: posted.getlist(k) for k in sorted(posted) if k not in ("csrfmiddlewaretoken", "confirm")}
         baseline = [fingerprint(game), event.removal_id if recycle else None]
+        if action == "bulk":
+            form.cleaned_data["rows"] = rows
+        scope_events = None if action == "merge" else Event.all_objects.filter(game=game).order_by("pk").prefetch_related("tags")
+        original = history.capture(scope_events) if "confirm" in posted or action == "merge" else None
+        merged = {}
+        if action == "merge":
+            baseline.append(original)
+            tag = form.cleaned_data["source_tag"]
+            merged[str(tag.pk)] = tag.name
         try:
             with transaction.atomic():
                 changes, notices = changeset(action, game, event, form.cleaned_data)
-                outcome = [(c["status"], c["event"].title, c["old"], c["new"]) for c in changes]
+                outcome = [(c["status"], c["event"].title, c["old"], c["new"], c.get("extra")) for c in changes]
                 digest = hashlib.sha256(json.dumps(
                     [ctx["scope"], action, pk, baseline, payload, outcome, notices], sort_keys=True
                 ).encode()).hexdigest()
                 if "confirm" in posted:
                     if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
                         raise ValidationError("数据或输入已变化，请重新预览。")
+                    history.record(ACTIONS[action], original, merged=merged,
+                                   events=scope_events.all() if scope_events is not None else None)
                     if recycle:
                         messages.success(request, "已移入回收站。" if action == "trash" else "已还原事件。")
                     else:
                         messages.success(request, f"已保存 {len(changes)} 条日程。")
                     target = reverse("board") + f"?game={ctx['scope']}"
-                    if not game and changes and action != "trash":
+                    if not game and changes and action not in ("trash", "merge"):
                         target += f"&ref={changes[0]['event'].pk}"
                     if action == "extend":
                         target += f"#entry-{schedule.next_release(event).pk}"

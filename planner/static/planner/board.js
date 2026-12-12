@@ -92,6 +92,13 @@
   }
   all.onchange = () => choose(picks, all.checked);
   get('clear-picks').onclick = () => choose(picks, false);
+  get('bulk-edit').onsubmit = e => {
+    const rows = selected().map(box => box.closest('.entry'));
+    if (busy || !rows.length) return e.preventDefault();
+    e.target.elements.selection.value = JSON.stringify(
+      Object.fromEntries(rows.map(row => [row.dataset.id, row.dataset.revision]))
+    );
+  };
   for (const box of boxes) box.onchange = () => choose([box], box.checked);
   for (const group of groups) {
     if (group.button) group.button.onclick = () => choose(group.rows, !group.rows.every(box => box.checked));
@@ -153,6 +160,25 @@
       feedback.textContent = n ? '已更新 '+n+' 条' : '所选状态没有变化';
       if (data.events.some(e => e.announcementChanged)) feedback.textContent += changes.official ?
         ' · 已锁定新确认的时间' : ' · 时间锁保持不变';
+      if (data.batch) {
+        const link = document.createElement('a');
+        link.href = get('journal').href + data.batch + '/';
+        link.textContent = ' 查看并撤销';
+        feedback.append(link);
+      }
+      const reminders = get('pending');
+      if (reminders) {
+        for (const item of data.events) {
+          const a = reminders.querySelector('[data-pending="'+item.id+'"]');
+          if (a) {
+            a.hidden = item.official;
+            a.querySelector('small').hidden = item.published;
+          }
+        }
+        const count = reminders.querySelectorAll('a:not([hidden])').length;
+        reminders.querySelector('b').textContent = count;
+        reminders.hidden = !count;
+      }
     } catch (err) {
       feedback.classList.add('warn');
       feedback.textContent = err instanceof SyntaxError || err instanceof TypeError ?

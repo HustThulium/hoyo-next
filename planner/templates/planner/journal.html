@@ -1,0 +1,19 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row"><h1>修改历史</h1><a class="push" href="{% url 'board' %}">返回工作台</a></div>
+<p>按保存时间倒序排列，覆盖所有游戏和通用事件。自 v0.3.0 起记录工作台操作，不含基础配置的直接修改。</p>
+<div class="journal box">
+{% for batch in page %}
+<a href="{% url 'batch_detail' batch.pk %}">
+<time>{{ batch.created_at|date:"Y-m-d H:i:s" }}</time>
+<div><strong>#{{ batch.pk }}　{{ batch.label }}</strong><small>{{ batch.scope }} · {{ batch.title }}{% if batch.after|length > 1 %} 等 {{ batch.after|length }} 条{% endif %}</small></div>
+<span>{% if batch.undo_of_id %}撤销记录{% elif batch.reversal %}已撤销{% else %}查看变更{% endif %} ›</span>
+</a>
+{% empty %}<p class="box">还没有修改记录。下次保存排期后会在这里显示。</p>{% endfor %}
+</div>
+{% if page.has_other_pages %}<section class="row">
+{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">上一页</a>{% endif %}
+<span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a href="?page={{ page.next_page_number }}">下一页</a>{% endif %}
+</section>{% endif %}
+{% endblock %}

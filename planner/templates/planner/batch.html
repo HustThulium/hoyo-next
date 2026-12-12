@@ -1,0 +1,16 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row"><a href="{% url 'journal' %}">‹ 修改历史</a><a class="push" href="{% url 'board' %}">返回工作台</a></div>
+<section><h1>#{{ batch.pk }}　{{ batch.label }}</h1>
+<p>{{ batch.created_at|date:"Y-m-d H:i:s" }} · {{ details|length }} 条日程 · 北京时间</p>
+{% if blocked %}<p class="notice warn">{{ blocked }}</p>{% else %}
+<p>下方显示当时的变更，左侧为修改前，右侧为修改后。撤销将整批恢复到左侧的状态，新增日程将移入回收站。已发布日程会同步变化。</p>{% endif %}
+<div class="box history-detail">
+{% for item in details %}<div class="diff"><strong>{{ item.title }}</strong>
+<div>{% for label,old,new in item.fields %}<div><small>{{ label }}</small>{{ old }} → <em>{{ new }}</em></div>{% endfor %}</div></div>{% endfor %}
+</div>
+</section>
+{% if token %}<section><form class="row" method="post">{% csrf_token %}
+<button type="submit" class="danger" name="confirm" value="{{ token }}">确认撤销这 {{ details|length }} 条变更</button>
+<a href="{% url 'journal' %}">返回</a></form></section>{% endif %}
+{% endblock %}

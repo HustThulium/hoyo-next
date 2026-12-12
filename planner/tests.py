@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -8,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from . import schedule
-from .models import End, Event, Game, Kind, Tag
+from .models import ChangeBatch, End, Event, Game, Kind, Tag
 from .views import expiration_time, snapshot
 
 BASE = date(2036, 12, 16)
@@ -264,6 +265,157 @@ class PlannerTests(TestCase):
         preview.refresh_from_db()
         self.assertEqual(self.status([preview], published=False).status_code, 200)
         self.assertNotContains(public.get(url), preview.title)
+
+    def undo_batch(self, batch=None):
+        batch = batch or ChangeBatch.objects.latest("pk")
+        url = reverse("batch_detail", args=[batch.pk])
+        preview = self.client.get(url)
+        self.assertFalse(preview.context.get("blocked"), preview.context.get("blocked"))
+        self.assertFalse(ChangeBatch.objects.filter(undo_of=batch).exists())
+        result = self.client.post(url, {"confirm": preview.context["token"]})
+        self.assertRedirects(result, reverse("journal"))
+        self.assertTrue(ChangeBatch.objects.filter(undo_of=batch).exists())
+        self.assertNotIn("token", self.client.get(url).context)
+
+    def selection(self, rows):
+        return json.dumps({str(e.pk): e.updated_at.isoformat() for e in rows})
+
+    def test_undo_schedule_keeps_newer_independent_changes(self):
+        a,b,c = self.versions()
+        schedule.generate([a,b,c], self.game.rule_set.all())
+        schedule.recalculate(self.game, {})
+        dates = list(Event.objects.order_by("pk").values_list("day","end_day","offset"))
+        self.edit(a, duration=35)
+        batch = ChangeBatch.objects.get()
+        self.assertGreater(len(batch.after), 5)
+        self.save(self.new, self.new_data)
+        self.undo_batch(batch)
+        self.assertEqual(list(Event.objects.order_by("pk").values_list("day","end_day","offset"))[:15], dates)
+        self.assertTrue(Event.objects.filter(title="活动").exists())
+
+    def test_history_preview_noop_revision_and_conflict(self):
+        a,b,c = self.versions()
+        self.client.post(self.new, self.new_data)
+        self.status([a],published=False)
+        self.assertFalse(ChangeBatch.objects.exists())
+        self.status([a,b],published=True,official=True)
+        batch = ChangeBatch.objects.get()
+        url = reverse("batch_detail", args=[batch.pk])
+        token = self.client.get(url).context["token"]
+        self.client.post(url, {"confirm":"bad"})
+        self.assertEqual(Event.objects.filter(published=True).count(), 2)
+        self.edit(b,note="保留新修改")
+        self.assertContains(self.client.post(url, {"confirm":token}),"后续修改")
+        self.assertEqual(Event.objects.filter(published=True).count(), 2)
+        self.undo_batch()
+        self.undo_batch(batch)
+        self.assertFalse(Event.objects.filter(locked=True).exists())
+        self.assertFalse(Event.objects.filter(published=True).exists())
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code,302)
+        self.assertEqual(self.client.get(reverse("journal")).status_code,302)
+
+    def test_undo_new_series_and_shared_copy(self):
+        self.save(self.new+"?game=shared",dict(self.new_data,count=3,official="on",published="on"))
+        batch = ChangeBatch.objects.get()
+        first = Event.objects.first()
+        url = reverse("copy",args=[first.pk])
+        form = self.client.get(url).context["form"]
+        self.assertIn("副本",form.initial["title"])
+        self.assertFalse(form.initial.get("published"))
+        self.save(url,dict(self.new_data,title="独立假日"))
+        new = Event.objects.get(title="独立假日")
+        self.assertIsNone(new.game_id)
+        self.assertFalse(new.series or new.source_id or new.official or new.locked or new.published)
+        self.undo_batch(batch)
+        self.assertEqual(Event.objects.count(),1)
+        self.assertEqual(Event.all_objects.count(),4)
+
+    def test_undo_extend_blocked_by_new_dependents(self):
+        a,b,c = self.versions()
+        self.assertEqual(self.client.get(reverse("copy",args=[c.pk])).status_code,404)
+        self.save(reverse("extend",args=[c.pk]),dict(version="7.6",day=BASE+timedelta(days=126)))
+        batch = ChangeBatch.objects.get()
+        new = Event.objects.get(version="7.6")
+        schedule.generate([new],[self.game.rule_set.first()])
+        self.assertContains(self.client.get(reverse("batch_detail",args=[batch.pk])),"关联排期已有变化")
+        self.assertEqual(Event.objects.count(),5)
+
+    def test_undo_trash_restore_and_reused_slot(self):
+        a,b,c = self.versions()
+        schedule.generate([a,b,c], self.game.rule_set.all())
+        schedule.recalculate(self.game,{})
+        self.recycle("trash",b)
+        deleted = ChangeBatch.objects.get()
+        self.recycle("restore",b)
+        self.undo_batch()
+        self.assertEqual(schedule.next_release(a),c)
+        self.undo_batch(deleted)
+        self.assertEqual(schedule.next_release(a),b)
+        self.assertEqual(Event.objects.count(),15)
+        child = a.children.get(rule=self.game.rule_set.first())
+        self.recycle("trash",child)
+        schedule.generate([a],[self.game.rule_set.first()])
+        result = self.client.get(reverse("batch_detail",args=[ChangeBatch.objects.latest("pk").pk]))
+        self.assertTrue(result.context["blocked"])
+
+    def test_merge_across_scopes_and_undo_with_bin(self):
+        self.save(self.new, self.new_data)
+        event = Event.objects.get()
+        self.save(self.new+"?game=shared",dict(self.new_data,tags="联动"))
+        self.recycle("trash",event)
+        source, target = Tag.objects.get(name="联动"), Tag.objects.get(name="周年庆")
+        url = reverse("work",args=["merge"])
+        self.save(url,dict(source_tag=source.pk,target_tag=target.pk),2)
+        self.assertFalse(Tag.objects.filter(pk=source.pk).exists())
+        self.assertEqual(Event.all_objects.filter(tags=target).count(),2)
+        self.undo_batch()
+        self.assertEqual(Event.all_objects.filter(tags=source).count(),2)
+        self.assertEqual(Event.all_objects.filter(tags=target).count(),1)
+
+    def test_bulk_shift_parent_and_children_once(self):
+        a,b,c = self.versions()
+        schedule.generate([b],self.game.rule_set.all())
+        schedule.recalculate(self.game,{})
+        rows = list(Event.objects.all())
+        url = reverse("work",args=["bulk"])
+        selection = self.selection(rows)
+        resp = self.client.post(url,{"selection":selection,"open":"1"})
+        self.assertContains(resp,"已选 7 条")
+        self.save(url,dict(selection=selection,shift=2,add="标签,纪念",link="https://example.org/"),7)
+        for old in rows:
+            new = Event.objects.get(pk=old.pk)
+            self.assertEqual(new.day,old.day+timedelta(days=2))
+            self.assertEqual(new.offset,old.offset)
+            self.assertEqual(new.tags.count(),2)
+        self.assertEqual(self.client.post(url,dict(selection=selection,shift=-1)).status_code,302)
+        self.undo_batch()
+        self.assertEqual(Event.objects.get(pk=c.pk).day,c.day)
+        self.assertFalse(Event.objects.filter(tags__isnull=False).exists())
+
+    def test_bulk_protects_locked_and_cross_scope(self):
+        a,b,c = self.versions()
+        self.status([b],official=True)
+        b.refresh_from_db()
+        url = reverse("work",args=["bulk"])
+        data = dict(selection=self.selection([a,b]),shift=-2)
+        self.assertContains(self.client.post(url,data),"已锁定或已发生")
+        self.assertEqual(Event.objects.get(pk=a.pk).day,a.day)
+        self.assertEqual(self.client.post(url+"?game=shared",data).status_code,302)
+        self.save(url,dict(selection=data["selection"],add="同一标签"),2)
+        self.assertEqual(Event.objects.filter(tags__name="同一标签").count(),2)
+
+    def test_reminders_ignore_cancelled_past_and_confirmed(self):
+        a,b,c = self.versions()
+        current = datetime.combine(BASE,time(10),tzinfo=ZoneInfo("Asia/Shanghai"))
+        with patch("planner.views.now", return_value=current):
+            self.assertEqual(self.client.get(self.board).context["pending"],[a])
+            self.assertFalse(self.client.get(self.board).context["short_schedule"])
+            self.status([a],official=True)
+            Event.objects.filter(pk__in=[b.pk,c.pk]).update(cancelled=True)
+            page = self.client.get(self.board)
+            self.assertEqual(page.context["pending"],[])
+            self.assertTrue(page.context["short_schedule"])
 
     def test_board_groups_by_release_not_calendar_or_release_chain(self):
         a, b, c = self.versions()
