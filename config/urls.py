@@ -3,10 +3,11 @@ from django.urls import path
 from django.views.generic import RedirectView
 
 from planner import views
+from planner.timeline import timeline
 
 urlpatterns = [
-    path("", RedirectView.as_view(pattern_name="board")),
-    path("hoyo_next/", RedirectView.as_view(pattern_name="board")),
+    path("", RedirectView.as_view(pattern_name="timeline", query_string=True)),
+    path("hoyo_next/", timeline, name="timeline"),
     path("hoyo_next/admin/", views.board, name="board"),
     path("hoyo_next/admin/status/<int:game_id>/", views.status, name="status"),
     path("hoyo_next/admin/status/shared/", views.status, {"game_id": None}, name="shared_status"),

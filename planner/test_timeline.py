@@ -1,0 +1,125 @@
+from datetime import datetime, time, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from .models import End, Event, Game, Kind, Tag
+from .schedule import move_to_bin
+
+
+class TimelineTests(TestCase):
+    now = datetime(2030, 12, 31, 12, 15, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.games = list(Game.objects.all())
+        cls.kinds = {k.code: k for k in Kind.objects.all()}
+
+    def setUp(self):
+        self.url = reverse("timeline")
+        p = patch("planner.timeline.timezone.localtime", return_value=self.now)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def event(self, title, day=0, game=0, kind="other", **kw):
+        return Event.objects.create(
+            game=self.games[game] if game is not None else None, kind=self.kinds[kind],
+            day=self.now.date() + timedelta(days=day), title=title,
+            published=kw.pop("published", True), **kw)
+
+    def page(self, **params):
+        return self.client.get(self.url, params)
+
+    def test_public_routes_and_methods(self):
+        self.assertRedirects(self.client.get("/hoyo_next?days=7"), self.url+"?days=7", 301)
+        self.assertRedirects(self.client.get("/"), self.url)
+        self.assertEqual(self.client.post(self.url).status_code, 405)
+        self.assertEqual(self.client.get(reverse("board")).status_code, 302)
+        self.assertIn("no-store", self.page()["Cache-Control"])
+
+    def test_no_private_event_or_metadata(self):
+        for i, opt in enumerate([{"published":False}, {"cancelled":True}, {}]):
+            e = self.event("未公开日程"+str(i), **opt)
+            e.tags.add(Tag.objects.create(name="私有标签"+str(i)))
+            if i == 2:
+                move_to_bin(e)
+        self.event("开放活动", note="内部备注", link="javascript:private()")
+        page = self.page()
+        self.assertContains(page, "开放活动")
+        for value in ["未公开日程", "私有标签", "内部备注", "javascript:private", "/admin/"]:
+            self.assertNotContains(page, value)
+
+    def test_time_and_grouping(self):
+        self.event("跨年活动", 1)
+        self.event("当天待定")
+        self.event("当天已过", clock=time(12,14))
+        self.event("当天即将", clock=time(12,20))
+        self.event("边界包含", 41)
+        self.event("边界排除", 42)
+        page = self.page()
+        self.assertEqual([d["relative"] for d in page.context["days"]], ["今天","明天","41 天后"])
+        self.assertEqual([e.title for e in page.context["days"][0]["events"]], ["当天即将","当天待定"])
+        self.assertContains(page,"2031年1月1日")
+        self.assertNotContains(page,"边界排除")
+        self.assertContains(self.page(days="all"),"边界排除")
+        self.assertNotContains(self.page(days="7"),"边界包含")
+        self.assertEqual(self.page(days="n/a").context["count"],4)
+
+    def test_interval_boundaries_and_pending(self):
+        self.event("过期", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,15))
+        self.event("临近关闭", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,16))
+        self.event("持续到今天", -3, end_day=self.now.date())
+        self.event("截止不确定", -2, kind="pool", end_mode=End.NEXT)
+        self.event("刚开始", clock=time(12,15), end_day=self.now.date())
+        self.event("稍后开放", clock=time(12,16), end_day=self.now.date())
+        page = self.page()
+        self.assertNotContains(page,"过期")
+        self.assertContains(page, "临近关闭", count=1)
+        self.assertContains(page,"结束待定")
+        self.assertEqual([e.title for e in page.context["active"]],
+                         ["临近关闭","持续到今天","刚开始","截止不确定"])
+        self.assertEqual(page.context["count"],1)
+
+    def test_shared_multi_game_and_other_filters(self):
+        tag = Tag.objects.create(name="周年庆")
+        e = self.event("月光活动", game=1, kind="preview", official=True)
+        e.tags.add(tag)
+        self.event("另一次活动", game=0, kind="preview", official=True)
+        self.event("未确认活动", game=1, kind="preview").tags.add(tag)
+        self.event("其他游戏活动", game=2)
+        self.event("通用节日", game=None, official=True)
+        pair = [g.pk for g in self.games[:2]]
+        page = self.page(game=pair)
+        self.assertEqual(page.context["count"],4)
+        self.assertContains(page,"通用节日",count=1)
+        self.assertNotContains(page,"其他游戏活动")
+        self.assertNotContains(self.page(game=pair,shared="0"),"通用节日")
+        page = self.page(game=pair, type="preview", official="1", tag=tag.pk)
+        self.assertContains(page,"月光活动")
+        self.assertEqual(page.context["count"],1)
+
+    @override_settings(SITE={})
+    def test_detail_changes_and_withdrawal(self):
+        event = self.event("本期卡池", kind="pool", characters=["角色甲","角色乙"],
+                           link="https://example.com/notice")
+        page = self.page()
+        for value in ("角色甲 · 角色乙", "https://example.com/notice", "时间待定", "个人预测"):
+            self.assertContains(page,value)
+        self.assertNotContains(page,"<img")
+        event.day += timedelta(days=3)
+        event.save()
+        self.assertContains(self.page(), "3 天后")
+        event.published = False
+        event.save()
+        self.assertNotContains(self.page(), "本期卡池")
+
+    def test_queries_do_not_scale_per_event(self):
+        self.event("第一条")
+        with self.assertNumQueries(5):
+            self.page()
+        for i in range(12):
+            self.event(f"额外事件{i}", game=i%5)
+        with self.assertNumQueries(5):
+            self.page()

@@ -1,0 +1,1 @@
+{% load static %}{% if game.icon %}<img class="icon" alt="" src="{% static game.icon %}" width="40" height="40">{% elif game %}<span class="icon" aria-hidden="true">{{ game.name|first }}</span>{% else %}<span class="icon common" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z"/></svg></span>{% endif %}

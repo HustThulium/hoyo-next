@@ -1,0 +1,22 @@
+<details class="event">
+  <summary>
+    {% include "planner/icon.html" with game=e.game %}
+    <span class="content"><strong>{{ e.title }}</strong>
+      <span class="meta">{{ e.game|default:"通用事件" }} · {{ e.kind }}
+        {% for t in e.tags.all %}<span class="tag">{{ t.name }}</span>{% endfor %}
+      </span>
+      {% if e.characters %}<span class="cast">{{ e.characters|join:" · " }}</span>{% endif %}
+    </span>
+    <span class="when">
+      {% if ongoing %}{% if e.end_day %}{{ e.end_day|date:"n月j日" }} {{ e.end_clock|time:"H:i" }} 结束{% else %}结束待定{% endif %}
+      {% elif e.clock %}{{ e.clock|time:"H:i" }}{% else %}<small>时间待定</small>{% endif %}
+    </span>
+    {% if e.official %}<span class="state yes"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>已官宣</span>
+    {% else %}<span class="state"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 18 10 10 18 2 10Z"/></svg>预测</span>{% endif %}
+    <i class="arrow"></i>
+  </summary>
+  <div class="info">
+    <span>{{ e.day|date:"Y年n月j日" }} {{ e.clock|time:"H:i"|default:"时间待定" }}{% if e.end_day %} 至 {{ e.end_day|date:"Y年n月j日" }} {{ e.end_clock|time:"H:i"|default:"时间待定" }}{% elif e.pending or e.kind.code == "pool" %} 至 结束待定{% endif %}</span>
+    <span>{% if e.official %}已官宣{% else %}个人预测，具体安排以官方消息为准{% endif %}{% if e.public_link %} · <a href="{{ e.public_link }}" rel="noopener noreferrer" target="_blank">查看公告 ↗</a>{% endif %}</span>
+  </div>
+</details>

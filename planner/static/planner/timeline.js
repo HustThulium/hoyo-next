@@ -1,0 +1,106 @@
+(() => {
+  const form = document.querySelector('#filters');
+  const games = Array.from(form.querySelectorAll('[name=game]'));
+  const all = document.querySelector('#all');
+  const copy = document.querySelector('#copy');
+  const field = document.querySelector('#share-link');
+  const key = 'hoyo-next.timeline.v1';
+  let pending, timer;
+
+  // Always include a range. Even a link with all default options overrides saved preferences.
+  function query() {
+    const params = new URLSearchParams(new FormData(form));
+    for (const name of ['type', 'tag']) if (!params.get(name)) params.delete(name);
+    if (form.querySelector('[type=checkbox][name=shared]').checked) params.delete('shared');
+    return '?' + params.toString();
+  }
+  function save() {
+    try { localStorage.setItem(key, query()); } catch {}
+  }
+  function sync() {
+    all.setAttribute('aria-pressed', !games.some(g => g.checked));
+    field.hidden = true;
+    copy.querySelector('span').textContent = '分享日程';
+  }
+  async function refresh(remember = true) {
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    sync();
+    const url = form.action + query();
+    const results = document.querySelector('#results');
+    results.setAttribute('aria-busy', 'true');
+    try {
+      const res = await fetch(url, {signal:controller.signal});
+      if (!res.ok) throw Error();
+      const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+      if (controller.signal.aborted) return;
+      const fresh = page.querySelector('#results');
+      const open = results.querySelector('.ongoing')?.open;
+      if (open && fresh.querySelector('.ongoing')) fresh.querySelector('.ongoing').open = true;
+      results.replaceWith(fresh);
+      document.querySelector('header p').textContent = page.querySelector('header p').textContent;
+      if (remember) save();
+      history.replaceState(null, '', url);
+    } catch {
+      if (!controller.signal.aborted) location.assign(url);
+    }
+  }
+
+  document.querySelector('#apply').hidden = true;
+  all.hidden = copy.hidden = false;
+  all.onclick = () => {
+    for (const g of games) g.checked = false;
+    refresh();
+  };
+  form.addEventListener('change', () => refresh());
+  form.onsubmit = e => { e.preventDefault(); refresh(); };
+  document.addEventListener('click', e => {
+    const link = e.target.closest('.reset, #future');
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (link.id === 'future') form.elements.days.value = 'all';
+    else {
+      for (const g of games) g.checked = false;
+      form.elements.type.value = form.elements.tag.value = '';
+      form.elements.days.value = '42';
+      form.elements.official.checked = false;
+      form.querySelector('[type=checkbox][name=shared]').checked = true;
+    }
+    refresh();
+  });
+  copy.onclick = async () => {
+    const url = form.action + query();
+    const label = copy.querySelector('span');
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(url);
+      label.textContent = '已复制链接';
+    } catch {
+      field.value = url;
+      field.hidden = false;
+      field.select();
+      label.textContent = '请复制链接';
+    }
+    timer = setTimeout(() => { label.textContent = '分享日程'; }, 2400);
+  };
+  // Never merge a shared URL with the visitor's local filters.
+  if (!location.search) {
+    let saved;
+    try { saved = localStorage.getItem(key); } catch {}
+    if (saved) {
+      const params = new URLSearchParams(saved);
+      for (const g of games) g.checked = params.getAll('game').includes(g.value);
+      for (const select of form.querySelectorAll('select')) {
+        if ([...select.options].some(o => o.value === params.get(select.name))) {
+          select.value = params.get(select.name);
+        }
+      }
+      form.elements.official.checked = params.has('official');
+      form.querySelector('[type=checkbox][name=shared]').checked = params.get('shared') !== '0';
+      if (query() !== '?days=42') refresh(false);
+    }
+  }
+  sync();
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+})();

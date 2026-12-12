@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -52,4 +53,7 @@ TIME_ZONE = "Asia/Shanghai"
 USE_TZ = True
 STATIC_URL = "/hoyo_next/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+BRANDING = BASE_DIR / "branding"
+STATICFILES_DIRS = [("games", BRANDING / "icons")]
+SITE = json.loads((BRANDING / "site.json").read_text(encoding="utf-8")) if (BRANDING / "site.json").exists() else {}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

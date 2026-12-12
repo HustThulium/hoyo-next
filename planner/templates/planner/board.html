@@ -111,7 +111,7 @@
       </div>
       <div class="flags">
         <button data-field="official" aria-label="{{ e.title }} 已官宣" aria-pressed="{{ e.official|yesno:'true,false' }}" title="切换官宣状态。新官宣会锁定已有时间，改回预测保留时间锁。"{% if e.cancelled %} disabled{% endif %}>{% if e.official %}已官宣{% else %}预测{% endif %}</button>
-        <button data-field="published" aria-label="{{ e.title }} 已发布" aria-pressed="{{ e.published|yesno:'true,false' }}" title="切换发布标记"{% if e.cancelled %} disabled{% endif %}>{% if e.published %}已发布{% else %}草稿{% endif %}</button>
+        <button data-field="published" aria-label="{{ e.title }} 已发布" aria-pressed="{{ e.published|yesno:'true,false' }}" title="已发布的有效日程可在前台查看"{% if e.cancelled %} disabled{% endif %}>{% if e.published %}已发布{% else %}草稿{% endif %}</button>
       </div>
       <small class="locks" data-free="{% if e.source_id %}跟随{% else %}独立{% endif %}">{% if e.locked and e.end_locked %}起止锁定{% elif e.locked %}开始锁定{% elif e.end_locked %}结束锁定{% elif e.source_id %}跟随{% else %}独立{% endif %}</small>
       <div class="actions"><a href="{% url 'edit' e.pk %}">编辑</a>

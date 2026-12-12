@@ -247,6 +247,24 @@ class PlannerTests(TestCase):
             "changes": changes,
         }, content_type="application/json")
 
+    def test_published_preview_follows_unpublished_release(self):
+        a, b, _ = self.versions()
+        schedule.generate([b], [self.game.rule_set.get(name="版本前瞻")])
+        preview = b.children.get(rule__isnull=False)
+        public = self.client_class()
+        url = reverse("timeline") + "?days=all"
+        self.assertNotContains(public.get(url), preview.title)
+        self.assertEqual(self.status([preview], published=True).status_code, 200)
+        page = public.get(url)
+        self.assertContains(page, preview.title)
+        self.assertNotContains(page, b.title)
+        self.assertEqual(page.context["days"][0]["date"], BASE + timedelta(days=30))
+        self.edit(a, duration=35)
+        self.assertEqual(public.get(url).context["days"][0]["date"], BASE + timedelta(days=23))
+        preview.refresh_from_db()
+        self.assertEqual(self.status([preview], published=False).status_code, 200)
+        self.assertNotContains(public.get(url), preview.title)
+
     def test_board_groups_by_release_not_calendar_or_release_chain(self):
         a, b, c = self.versions()
         schedule.generate([a, b], self.game.rule_set.all())

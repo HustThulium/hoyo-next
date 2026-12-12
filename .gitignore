@@ -8,3 +8,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 wheels/*.whl
+branding/site.json
+branding/icons/*.png
