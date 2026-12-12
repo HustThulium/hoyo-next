@@ -3,6 +3,7 @@ from django.urls import path
 from django.views.generic import RedirectView
 
 from planner import views
+from planner.api import api, docs
 from planner.timeline import timeline
 
 urlpatterns = [
@@ -23,4 +24,6 @@ urlpatterns = [
     path("hoyo_next/admin/bin/", views.recycle_bin, name="recycle_bin"),
     path("hoyo_next/admin/setup/", views.setup, name="setup"),
     path("hoyo_next/admin/", admin.site.urls),
+    path("hoyo_next/docs/", docs, name="api_docs"),
+    path("hoyo_next/", api.urls),
 ]

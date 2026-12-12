@@ -1,0 +1,76 @@
+*{box-sizing:border-box}
+:root{--bg:#1d1e20;--panel:#292a2f;--line:#414249;--muted:#b5b7c1;--accent:#bac6ff;--green:#8de1b8;color-scheme:dark}
+body{margin:0;color:#f1f1f4;background:var(--bg);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(1080px,94%);margin:auto;padding:36px 0 64px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+nav,.row,h1,h2,.url{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+nav{min-height:56px;background:#242529;border-bottom:1px solid #38383d;padding:10px clamp(16px,3vw,32px);font-size:14px;gap:20px}
+nav a:first-child{margin-right:auto;color:inherit}
+h1,h2,p{margin:0}
+h1{font-size:30px;letter-spacing:.07em;gap:9px}
+h1 b{color:var(--accent)}
+h1 span{font-size:20px;letter-spacing:0;margin-left:6px}
+h1 small,h2 code{font:600 13px/1.6 ui-monospace,Consolas,monospace;border-radius:5px;padding:2px 8px}
+h1 small{color:var(--accent);background:#373c54}
+h2{font-size:17px}
+h2 code{color:var(--green);background:#224437}
+h2 span{font:600 16px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;min-width:0}
+p,legend,label,#status,aside h2{color:var(--muted);font-size:14px}
+p{margin-top:8px}
+header p{text-wrap:balance}
+.layout{display:grid;grid-template-columns:192px minmax(0,1fr);align-items:start;gap:24px;margin:28px 0 18px}
+section{border-radius:12px;background:var(--panel);border:1px solid #37383f;padding:22px}
+aside{position:sticky;top:20px}
+aside h2{padding:2px 12px 8px}
+#methods{display:grid;gap:5px}
+button,select,input{font:inherit;font-size:14px;border:1px solid var(--line);background:#34353b;border-radius:8px;padding:8px 12px;color:inherit}
+button,summary,select,.chip,.chip input{cursor:pointer}
+button:hover,select:hover{border-color:#8793be;background:#3d3e48}
+button:disabled{opacity:.5}
+#methods button{text-align:left;background:transparent;border-color:transparent;padding-block:10px}
+#methods button:before{content:'GET';font:600 12px ui-monospace,Consolas,monospace;color:var(--green);margin-right:14px}
+#methods button:hover{background:var(--panel)}
+#methods button[aria-pressed=true]{color:#d6dcff;background:#303548;border-color:#545e89}
+.primary{background:var(--accent);color:#1c2341;font-weight:650}
+.primary:hover{background:#c8d2ff}
+fieldset{border:none;padding:0;margin:16px 0 10px;min-width:0}
+legend{padding:0 0 6px}
+.chip{display:inline-flex;gap:5px;align-items:center;color:#ececf0;background:#34353b;border:1px solid var(--line);border-radius:7px;padding:6px 9px;margin:0 3px 6px 0;font-size:13px}
+.chip:has(:checked){border-color:#6d7db5;background:#343a54}
+.chip input{margin:0;accent-color:var(--accent);width:15px;height:15px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#single{display:block;margin-top:18px}
+.grid input,select,#event-id{display:block;margin-top:4px;width:100%;min-width:0;height:41px;padding-inline:9px;background:#212227;color:#ededf1}
+.grid input:disabled{opacity:.45}
+.url{margin:20px 0 14px;gap:6px}
+#url{flex:1;min-width:0;color:var(--green);font:14px/1.6 ui-monospace,Consolas,monospace;background:#1b1c20}
+.row a,#copy-json{margin-left:auto;font-size:14px}
+.response{margin-top:16px}
+pre{margin:14px 0 0;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:470px;overflow:auto;color:#caddff;background:#191a1e;border-radius:8px;font:14px/1.6 ui-monospace,Consolas,monospace}
+#status.ok{color:var(--green)}#status.error{color:#ffacaf}
+.guide p{line-height:1.9}
+.guide code{color:#d5dcff;overflow-wrap:anywhere}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+summary{font-weight:600}
+[hidden]{display:none!important}
+@media(max-width:900px){
+ .layout{grid-template-columns:1fr;gap:14px;margin-top:16px}
+ aside{position:static}aside h2{display:none}
+ #methods{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:670px){
+ main{width:calc(100% - 28px);padding-top:20px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ section{padding:15px}
+ nav{gap:10px;font-size:12px}
+ h1{font-size:22px;gap:6px}h1 span{font-size:17px}
+ h2{gap:6px}h2 span{font-size:14px;max-width:100%}
+ #methods button{font-size:13px;padding:9px 0;text-align:center}
+ #methods button:before{display:none}
+ input,select{font-size:16px}
+ .row{gap:7px}.row a,button{font-size:13px}
+ #status{order:1;flex-basis:100%}
+ .chip{padding:7px 6px}
+ pre,#url{font-size:12px}
+}
+@media(max-width:365px){nav{padding-inline:8px;gap:6px}h1{letter-spacing:.03em}.row a{margin-left:0}}

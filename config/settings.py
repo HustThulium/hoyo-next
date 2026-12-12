@@ -17,11 +17,12 @@ LOGIN_URL = "/hoyo_next/admin/login/"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "planner",
+    "planner", "ninja",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "planner.api_http.PublicAPI",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -57,3 +58,8 @@ BRANDING = BASE_DIR / "branding"
 STATICFILES_DIRS = [("games", BRANDING / "icons")]
 SITE = json.loads((BRANDING / "site.json").read_text(encoding="utf-8")) if (BRANDING / "site.json").exists() else {}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+API_RATE_LIMIT = int(os.getenv("HOYO_API_RATE_LIMIT", "60"))
+if not 1 <= API_RATE_LIMIT <= 2**31 - 1:
+    raise ValueError("HOYO_API_RATE_LIMIT 必须是正整数且不超过 2147483647")
+API_RATE_FILE = DATA / "api-rate.sqlite3"
+API_TRUSTED_PROXIES = {ip.strip() for ip in os.getenv("HOYO_API_TRUSTED_PROXIES", "").split(",") if ip.strip()}
