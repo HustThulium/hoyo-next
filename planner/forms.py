@@ -1,10 +1,11 @@
 import re
 
 from django import forms
+from django.http import QueryDict
 from django.utils import timezone
 
 from .models import End, Event, Kind, Rule
-from .schedule import next_release
+from .schedule import next_release, plus
 
 
 def date_field(label, required=True):
@@ -52,6 +53,52 @@ class ReleasesForm(forms.Form):
         if not all(v and d for v, d in rows):
             raise forms.ValidationError("请在预排表中填完全部版本号和日期。")
         data["rows"] = rows
+        return data
+
+
+def increment_version(version):
+    def increment(match):
+        digits = match.group()
+        return str(int(digits) + 1).zfill(len(digits))
+
+    result = re.sub(r"\d+$", increment, version)
+    return result if result != version else ""
+
+
+class ExtendForm(forms.Form):
+    version = forms.CharField(label="新版本号", max_length=24)
+    day = date_field("更新日期")
+    clock = clock_field("更新时刻")
+    linked = forms.ModelMultipleChoiceField(
+        label="沿用的关联事件", queryset=Event.objects.none(), required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    def __init__(self, anchor, data=None):
+        self.anchor = anchor
+        linked = anchor.children.filter(
+            game=anchor.game, rule__isnull=False, cancelled=False, version=""
+        ).select_related("rule", "kind").order_by("offset", "pk")
+        defaults = {
+            "version": increment_version(anchor.version),
+            "day": plus(anchor.day, anchor.offset or 42).isoformat(),
+            "clock": anchor.clock.strftime("%H:%M") if anchor.clock else "",
+            "linked": [str(e.pk) for e in linked],
+        }
+        if data is not None and "suggest" in data and "confirm" not in data:
+            # The shortcut immediately previews the same values the form will submit.
+            data = QueryDict(mutable=True)
+            data.update({k: defaults[k] for k in ("version", "day", "clock")})
+            if defaults["linked"]:
+                data.setlist("linked", defaults["linked"])
+        super().__init__(data, initial=defaults)
+        self.fields["linked"].queryset = linked
+        self.fields["linked"].label_from_instance = lambda e: f"{e.rule.name}　{e.offset:+d} 天"
+
+    def clean(self):
+        data = super().clean()
+        if self.anchor.cancelled or not self.anchor.version or next_release(self.anchor):
+            raise forms.ValidationError("该版本已取消或已续排，请返回列表从末版继续。")
         return data
 
 

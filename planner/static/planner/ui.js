@@ -4,7 +4,7 @@
   const field = name => form.elements.namedItem(name);
   const preview = document.querySelector('#preview');
   if (preview) {
-    preview.scrollIntoView({block:'nearest'});
+    if (form.dataset.action !== 'extend') preview.scrollIntoView({block:'nearest'});
     const invalidate = () => {
       preview.hidden = true;
       const submit = preview.querySelector('button');

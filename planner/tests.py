@@ -316,3 +316,64 @@ class PlannerTests(TestCase):
         self.client.logout()
         self.assertEqual(self.status([a], official=True).status_code, 302)
         self.assertFalse(Event.objects.get(pk=a.pk).official)
+
+    def test_extend_inherits_active_relative_rules_not_content(self):
+        from datetime import time
+
+        a, b, c = self.versions()
+        self.edit(b, duration=35)
+        self.edit(c, clock="06:00", official="on", published="on", tags="周年庆")
+        c.refresh_from_db()
+        schedule.generate([c], self.game.rule_set.all())
+        schedule.recalculate(self.game, {})
+        show = c.children.get(rule__name="版本前瞻")
+        self.edit(show, day=c.day-timedelta(days=13), clock="19:30", tags="周年庆",
+                  characters="甲、乙", note="本次特别节目", official="on", published="on")
+        c.children.filter(rule__name="新角色立绘").update(cancelled=True)
+        url = reverse("extend", args=[c.pk])
+        response = self.client.post(url, {"suggest": "1"})
+        self.assertFalse(response.context["form"].errors)
+        self.assertEqual(len(response.context["changes"]), 5)
+        self.assertFalse(Event.objects.filter(version="7.6").exists())
+        data = dict(response.context["form"].data.lists())
+        data["confirm"] = response.context["token"]
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        nxt = c.children.get(version="7.6")
+        self.assertEqual((nxt.day, nxt.offset, nxt.clock), (c.day + timedelta(days=35), 35, time(6)))
+        self.assertEqual(nxt.children.count(), 3)
+        new_show = nxt.children.get(rule=show.rule)
+        self.assertEqual((new_show.offset, new_show.clock), (-13, time(19, 30)))
+        for item in [nxt, new_show]:
+            self.assertFalse(item.tags.exists() or item.official or item.published or item.locked)
+            self.assertFalse(item.characters or item.note)
+        self.assertEqual(c.children.get(rule__name="下半卡池").end_day, nxt.day-timedelta(days=1))
+        self.assertIsNone(nxt.children.get(rule__name="下半卡池").end_day)
+        self.assertContains(self.client.post(url, data), "已续排")
+        self.assertEqual(Event.objects.filter(version="7.6").count(), 1)
+
+    def test_extend_first_version_and_override_label(self):
+        schedule.releases(self.game, None, [("7.09", BASE)], None)
+        first = Event.objects.get()
+        url = reverse("extend", args=[first.pk])
+        preview = self.client.post(url, {"suggest": "1"})
+        defaults = preview.context["form"].data
+        self.assertEqual(defaults["version"], "7.10")
+        self.assertEqual(defaults["day"], str(BASE+timedelta(days=42)))
+        self.save(url, dict(version="8.0", day=BASE+timedelta(days=49), clock=""), 1)
+        self.assertEqual(first.children.get().offset, 49)
+        self.assertEqual(first.children.get().version, "8.0")
+
+    def test_extend_rejects_unrelated_rules_and_duplicate_version(self):
+        a, b, c = self.versions()
+        schedule.generate([a, c], [self.game.rule_set.first()])
+        url = reverse("extend", args=[c.pk])
+        other = a.children.get(rule__isnull=False)
+        data = dict(version="7.6", day=c.day+timedelta(days=42), clock="")
+        response = self.client.post(url, dict(data, linked=[other.pk]))
+        self.assertIn("linked", response.context["form"].errors)
+        self.assertContains(self.client.post(url, dict(data, version=a.version)), "已存在")
+        self.assertEqual(self.client.post(reverse("extend", args=[other.pk]), data).status_code, 404)
+        c.cancelled = True
+        c.save()
+        self.assertContains(self.client.post(url, data), "已取消")
+        self.assertFalse(Event.objects.filter(version="7.6").exists())

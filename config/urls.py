@@ -11,6 +11,7 @@ urlpatterns = [
     path("hoyo_next/admin/status/<int:game_id>/", views.status, name="status"),
     path("hoyo_next/admin/plan/<str:action>/", views.work, name="work"),
     path("hoyo_next/admin/event/<int:pk>/", views.work, {"action": "edit"}, name="edit"),
+    path("hoyo_next/admin/event/<int:pk>/extend/", views.work, {"action": "extend"}, name="extend"),
     path("hoyo_next/admin/event/<int:pk>/cancel/", views.work, {"action": "cancel"}, name="cancel"),
     path("hoyo_next/admin/setup/", views.setup, name="setup"),
     path("hoyo_next/admin/", admin.site.urls),

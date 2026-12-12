@@ -5,7 +5,7 @@
 {% if action == 'edit' %}<a href="{% url 'cancel' event.pk %}" class="push">{% if event.cancelled %}恢复事件{% else %}取消事件{% endif %}</a>{% endif %}
 {% if action == 'generate' %}<a class="push" href="{% url 'admin:planner_rule_changelist' %}?game__id__exact={{ game.pk }}">管理模板</a>{% endif %}
 </div>
-<form method="post" id="plan">{% csrf_token %}
+<form method="post" id="plan" data-action="{{ action }}">{% csrf_token %}
 {% if form.errors %}<div class="notice warn" role="alert">{{ form.errors }}</div>{% endif %}
 <div class="box">
 {% if action == 'versions' %}
@@ -14,6 +14,18 @@
   <h2>预排表</h2>
   <p>可修改版本号和日期。修改某版持续周数后，后面的日期会一起移动。最后一版可在下次续排。</p>
   <div id="versions"></div>
+{% elif action == 'extend' %}
+  <h2>接续 {{ event.version }} · {{ event.day|date:"Y-m-d D" }}</h2>
+  <p>按{% if event.offset %}上一次间隔 {{ event.offset }} 天{% else %}默认 42 天{% endif %}预填，可调整版本号、日期和时刻。新事件均为预测草稿。</p>
+  <div class="fields">
+    <div>{{ form.version.as_field_group }}</div>
+    <div>{{ form.day.as_field_group }}</div>
+    <div>{{ form.clock.as_field_group }}</div>
+  </div>
+  {% if form.linked.field.queryset %}
+    <div class="linked-options">{{ form.linked.as_field_group }}</div>
+    <p>沿用上版的时间偏移和截止规则。取消勾选可跳过对应项目。</p>
+  {% else %}<p>上版没有可沿用的关联事件，只创建版更。</p>{% endif %}
 {% elif action == 'generate' %}
   <p>默认模板仅供试排，使用前请核对该游戏的规则。已生成和已取消的项目会跳过。</p>
   <div class="fields">{{ form.as_div }}</div>
@@ -31,7 +43,7 @@
   <datalist id="tag-list">{% for t in tags %}<option value="{{ t.name }}"></option>{% endfor %}</datalist>
   <p>首次标为已官宣时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>
 {% endif %}
-<div class="row"><button type="submit" class="primary">预览变更</button>
+<div class="row"><button type="submit" class="{% if action != 'extend' or not preview %}primary{% endif %}">{% if action == 'extend' and preview %}重新预览{% else %}预览变更{% endif %}</button>
 <a href="{% url 'board' %}?game={{ game.pk }}">返回</a></div>
 </div>
 {% if preview %}<section class="box" id="preview" aria-live="polite">

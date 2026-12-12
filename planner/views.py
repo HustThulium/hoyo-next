@@ -18,7 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import schedule
-from .forms import EventForm, GenerateForm, ReleasesForm
+from .forms import EventForm, ExtendForm, GenerateForm, ReleasesForm, increment_version
 from .models import End, Event, Game, Rule, Tag
 
 
@@ -90,6 +90,9 @@ def board(request):
     following = {e.source_id: e for e in ctx["versions"]}
     for e in ctx["versions"]:
         e.duration = following[e.pk].offset if e.pk in following else None
+    if ctx["versions"]:
+        last = ctx["versions"][-1]
+        ctx.update(last=last, suggestion=increment_version(last.version))
     ctx["events"] = events
     ctx["groups"] = board_groups(events, following)
     return render(request, "planner/board.html", ctx)
@@ -166,6 +169,8 @@ def mutate(action, event, game, data):
     notices, unlocked = [], set()
     if action == "versions":
         schedule.releases(game, data["anchor"], data["rows"], data["clock"])
+    elif action == "extend":
+        schedule.extend_release(event, data)
     elif action == "generate":
         notices = schedule.generate(data["selected"], data["rules"])
     elif action == "new":
@@ -195,14 +200,14 @@ def changeset(action, game, event, data):
     return changes, notices
 
 
-ACTIONS = {"versions": "安排版本", "generate": "补关联事件", "new": "新建事件",
+ACTIONS = {"versions": "安排版本", "extend": "续排下一版", "generate": "补关联事件", "new": "新建事件",
            "edit": "编辑事件", "cancel": "取消或恢复事件"}
 
 
 @staff
 @transaction.atomic
 def work(request, action, pk=None):
-    if action not in ACTIONS or (pk is None and action in ("edit", "cancel")):
+    if action not in ACTIONS or (pk is None and action in ("edit", "cancel", "extend")):
         raise Http404
     event = get_object_or_404(Event, pk=pk) if pk else None
     ctx = context(request, event)
@@ -212,8 +217,16 @@ def work(request, action, pk=None):
     posted = request.POST if request.method == "POST" else None
     if action == "versions":
         form = ReleasesForm(game, posted)
+        if request.GET.get("single") == "1":
+            form.initial["count"] = 0
         ctx["anchors"] = {str(e.pk): [e.version, str(e.day)] for e in form.fields["anchor"].queryset}
         ctx["rows"] = {k: v for k, v in (posted or {}).items() if k.startswith(("label_", "date_"))}
+    elif action == "extend":
+        if not event.version:
+            raise Http404
+        form = ExtendForm(event, posted)
+        if posted is not None:
+            posted = form.data
     elif action == "generate":
         form = GenerateForm(game, posted)
     elif action == "cancel":
@@ -236,7 +249,10 @@ def work(request, action, pk=None):
                     if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
                         raise ValidationError("数据或输入已变化，请重新预览。")
                     messages.success(request, f"已保存 {len(changes)} 条日程。")
-                    return redirect(reverse("board") + f"?game={game.pk}")
+                    target = reverse("board") + f"?game={game.pk}"
+                    if action == "extend":
+                        target += f"#entry-{schedule.next_release(event).pk}"
+                    return redirect(target)
                 ctx.update(changes=changes, notices=notices, preview=True,
                            token=signing.dumps(digest, salt="plan"))
                 transaction.set_rollback(True)

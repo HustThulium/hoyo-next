@@ -79,6 +79,21 @@
 </div>
 <script defer src="{% static 'planner/board.js' %}"></script>
 {% else %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
+<div class="append-version">
+  {% if last and not last.cancelled %}
+    <form method="post" action="{% url 'extend' last.pk %}">{% csrf_token %}
+      <button name="suggest" value="1" class="add-version">
+        <span class="plus" aria-hidden="true"></span>
+        <span>续排{% if suggestion %} {{ suggestion }}{% else %}下一版{% endif %}<small>沿用 {{ last.version }} 的排期规则</small></span>
+      </button>
+    </form>
+  {% else %}
+    <a class="add-version" href="{% url 'work' 'versions' %}?game={{ game.pk }}&amp;single=1">
+      <span class="plus" aria-hidden="true"></span>
+      {% if last %}新建版本{% else %}创建首个版本{% endif %}
+    </a>
+  {% endif %}
+</div>
 </section>
 {% else %}<a href="{% url 'admin:planner_game_add' %}">添加首个游戏</a>{% endif %}
 {% endblock %}

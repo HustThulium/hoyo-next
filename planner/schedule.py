@@ -35,6 +35,22 @@ def releases(game, anchor, rows, clock):
             raise ValidationError("后续版本日期必须晚于前一版。")
         previous = Event.objects.create(game=game, kind=update, version=version,
             title=f"{version} 版本更新", source=previous, day=day, clock=clock, offset=gap)
+    return previous
+
+
+def extend_release(anchor, data):
+    """Copy relative scheduling rules, not release-specific content or status."""
+    release = releases(anchor.game, anchor, [(data["version"], data["day"])], data["clock"])
+    for item in data["linked"]:
+        title = f"{release.version} {item.rule.name}"
+        if Event.objects.filter(game=anchor.game, title=title).exists():
+            raise ValidationError(f"{title} 与已有事件同名，请先核对。")
+        Event.objects.create(
+            game=anchor.game, kind=item.kind, title=title, source=release, rule=item.rule,
+            offset=item.offset, day=plus(release.day, item.offset), clock=item.clock,
+            end_mode=item.end_mode, end_offset=item.end_offset,
+            end_clock=item.end_clock if item.end_mode != End.MANUAL else None,
+        )
 
 
 def generate(selected, rules):
