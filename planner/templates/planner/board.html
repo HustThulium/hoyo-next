@@ -58,7 +58,10 @@
 </section>
 {% endif %}
 <section>
-<div class="row"><h2>{% if game %}事件管理{% else %}通用事件管理{% endif %}</h2>{% if game %}<a class="button push" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a>{% endif %}</div>
+<div class="row"><h2>{% if game %}事件管理{% else %}通用事件管理{% endif %}</h2>
+  <a class="push" href="{% url 'recycle_bin' %}">回收站{% if bin_count %}（{{ bin_count }}）{% endif %}</a>
+  {% if game %}<a class="button" href="{% url 'work' 'new' %}?game={{ game.pk }}">＋ 单次或重复事件</a>{% endif %}
+</div>
 {% if events %}
 <div id="event-board" data-url="{% if game %}{% url 'status' game.pk %}{% else %}{% url 'shared_status' %}{% endif %}">
   {% csrf_token %}
@@ -111,7 +114,9 @@
         <button data-field="published" aria-label="{{ e.title }} 已发布" aria-pressed="{{ e.published|yesno:'true,false' }}" title="切换发布标记"{% if e.cancelled %} disabled{% endif %}>{% if e.published %}已发布{% else %}草稿{% endif %}</button>
       </div>
       <small class="locks" data-free="{% if e.source_id %}跟随{% else %}独立{% endif %}">{% if e.locked and e.end_locked %}起止锁定{% elif e.locked %}开始锁定{% elif e.end_locked %}结束锁定{% elif e.source_id %}跟随{% else %}独立{% endif %}</small>
-      <a class="link" href="{% url 'edit' e.pk %}">编辑 ›</a>
+      <div class="actions"><a href="{% url 'edit' e.pk %}">编辑</a>
+        <a class="danger" aria-label="删除 {{ e.title }}" href="{% url 'trash' e.pk %}">删除</a>
+      </div>
     </div>
     {% endfor %}
   </div>

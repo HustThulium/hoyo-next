@@ -12,7 +12,8 @@ from django.contrib.auth.forms import UserCreationForm
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import Http404, JsonResponse
+from django.db.models import F
+from django.http import Http404, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.timezone import get_default_timezone, localdate, now
@@ -129,6 +130,18 @@ def expiration_time(event):
     return deadline
 
 
+def removed_roots():
+    return Event.all_objects.filter(pk=F("removal__root_id")).select_related("removal", "game")
+
+
+@staff
+def recycle_bin(request):
+    return render(request, "planner/bin.html", {
+        "removed": removed_roots().order_by("-removal__created_at"),
+        "heading": "回收站",
+    })
+
+
 @staff
 def board(request):
     ctx = context(request)
@@ -146,6 +159,7 @@ def board(request):
         last = ctx["versions"][-1]
         ctx.update(last=last, suggestion=increment_version(last.version))
     ctx["events"] = events
+    ctx["bin_count"] = removed_roots().count()
     ctx["groups"] = board_groups(events, following)
     if not ctx["game"]:
         ctx.update(comparison(events, request.GET.get("ref")))
@@ -234,19 +248,31 @@ def mutate(action, event, game, data):
     elif action == "cancel":
         event.cancelled = not event.cancelled
         event.save()
+    elif action == "trash":
+        schedule.move_to_bin(event)
+    elif action == "restore":
+        schedule.restore_from_bin(event)
     return notices, unlocked
 
 
 def changeset(action, game, event, data):
     old = snapshot(game)
     notices, unlocked = mutate(action, event, game, data)
-    notices.extend(schedule.recalculate(game, old, unlocked))
+    predecessor = event.source_id if action in ("trash", "restore") and event.version else None
+    notices.extend(schedule.recalculate(game, old, unlocked, predecessor))
     changes = []
-    for key, new in snapshot(game).items():
+    current = snapshot(game)
+    for key, previous in old.items():
+        if key not in current:
+            changes.append({"event": previous, "old": dates(previous), "new": dates(previous),
+                            "status": "移入回收站"})
+    for key, new in current.items():
         previous = old.get(key)
         if previous and previous.updated_at == new.updated_at:
             continue
         status = "新增" if not previous else "调整"
+        if action == "restore" and not previous:
+            status = "还原"
         if previous and new.cancelled != previous.cancelled:
             status = "取消" if new.cancelled else "恢复"
         changes.append({"event": new, "old": dates(previous) if previous else "",
@@ -255,18 +281,20 @@ def changeset(action, game, event, data):
 
 
 ACTIONS = {"versions": "安排版本", "extend": "续排下一版", "generate": "补关联事件", "new": "新建事件",
-           "edit": "编辑事件", "cancel": "取消或恢复事件"}
+           "edit": "编辑事件", "cancel": "取消或恢复事件", "trash": "删除事件", "restore": "还原事件"}
 
 
 @staff
 @transaction.atomic
 def work(request, action, pk=None):
-    if action not in ACTIONS or (pk is None and action in ("edit", "cancel", "extend")):
+    if action not in ACTIONS or (pk is None and action not in ("new", "versions", "generate")):
         raise Http404
-    event = get_object_or_404(Event, pk=pk) if pk else None
+    recycle = action in ("trash", "restore")
+    source = removed_roots() if action == "restore" else Event.objects.all()
+    event = get_object_or_404(source, pk=pk) if pk else None
     ctx = context(request, event)
     game = ctx["game"]
-    if not game and action not in ("new", "edit", "cancel"):
+    if not game and not recycle and action not in ("new", "edit", "cancel"):
         raise Http404
     posted = request.POST if request.method == "POST" else None
     if action == "versions":
@@ -283,6 +311,12 @@ def work(request, action, pk=None):
             posted = form.data
     elif action == "generate":
         form = GenerateForm(game, posted)
+    elif recycle:
+        # The first page is already a preview. Only a signed POST can commit it.
+        if request.method == "GET":
+            posted = QueryDict()
+        form = forms.Form(posted)
+        ctx["recycle"] = True
     elif action == "cancel":
         form = forms.Form(posted)
     else:
@@ -295,7 +329,7 @@ def work(request, action, pk=None):
     if posted is not None and form.is_valid():
         # Bind the confirmation to the original input AND current database state.
         payload = {k: posted.getlist(k) for k in sorted(posted) if k not in ("csrfmiddlewaretoken", "confirm")}
-        baseline = fingerprint(game)
+        baseline = [fingerprint(game), event.removal_id if recycle else None]
         try:
             with transaction.atomic():
                 changes, notices = changeset(action, game, event, form.cleaned_data)
@@ -306,13 +340,19 @@ def work(request, action, pk=None):
                 if "confirm" in posted:
                     if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
                         raise ValidationError("数据或输入已变化，请重新预览。")
-                    messages.success(request, f"已保存 {len(changes)} 条日程。")
+                    if recycle:
+                        messages.success(request, "已移入回收站。" if action == "trash" else "已还原事件。")
+                    else:
+                        messages.success(request, f"已保存 {len(changes)} 条日程。")
                     target = reverse("board") + f"?game={ctx['scope']}"
-                    if not game and changes:
+                    if not game and changes and action != "trash":
                         target += f"&ref={changes[0]['event'].pk}"
                     if action == "extend":
                         target += f"#entry-{schedule.next_release(event).pk}"
                     return redirect(target)
+                if recycle:
+                    affected = sum(c["status"] in ("移入回收站", "还原") for c in changes)
+                    ctx.update(affected=affected, adjusted=len(changes) - affected)
                 ctx.update(changes=changes, notices=notices, preview=True,
                            token=signing.dumps(digest, salt="plan"))
                 transaction.set_rollback(True)
@@ -321,5 +361,5 @@ def work(request, action, pk=None):
         except ValidationError as exc:
             form.add_error(None, exc)
         if pk:
-            ctx["event"] = Event.objects.get(pk=pk)
+            ctx["event"] = source.get(pk=pk)
     return render(request, "planner/work.html", ctx)

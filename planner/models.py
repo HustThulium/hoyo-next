@@ -56,7 +56,22 @@ class Rule(models.Model):
         constraints = [models.UniqueConstraint(fields=["game", "name"], name="game_rule")]
 
 
+class Removal(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    root_id = models.PositiveBigIntegerField()
+    successor_id = models.PositiveBigIntegerField(null=True)
+    successor_offset = models.IntegerField(null=True)
+
+
+class ActiveEvents(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(removal__isnull=True)
+
+
 class Event(models.Model):
+    objects = ActiveEvents()
+    all_objects = models.Manager()
+    removal = models.ForeignKey(Removal, models.PROTECT, null=True, blank=True)
     game = models.ForeignKey(Game, models.PROTECT, null=True, blank=True)
     kind = models.ForeignKey(Kind, models.PROTECT)
     title = models.CharField(max_length=120)
@@ -93,9 +108,9 @@ class Event(models.Model):
                 condition=Q(game__isnull=False) | Q(version="", rule__isnull=True, end_mode__in=[End.MANUAL, End.START]),
                 name="shared_events_not_releases",
             ),
-            models.UniqueConstraint(fields=["game", "version"], condition=~Q(version=""), name="game_version"),
-            models.UniqueConstraint(fields=["source"], condition=~Q(version=""), name="one_successor"),
-            models.UniqueConstraint(fields=["source", "rule"], name="once_per_version"),
+            models.UniqueConstraint(fields=["game", "version"], condition=~Q(version="") & Q(removal=None), name="game_version"),
+            models.UniqueConstraint(fields=["source"], condition=~Q(version="") & Q(removal=None), name="one_successor"),
+            models.UniqueConstraint(fields=["source", "rule"], condition=Q(removal=None), name="once_per_version"),
             models.UniqueConstraint(fields=["series", "position"], name="once_per_position"),
         ]
 

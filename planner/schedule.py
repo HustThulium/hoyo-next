@@ -6,7 +6,7 @@ from uuid import uuid4
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from .models import End, Event, Kind, Tag
+from .models import End, Event, Kind, Removal, Tag
 
 
 def plus(day, days):
@@ -146,7 +146,51 @@ def edit(event, data):
     }
 
 
-def recalculate(game, original, unlocked=()):
+def move_to_bin(event):
+    successor = event.children.filter(rule__isnull=True).first()
+    removal = Removal.objects.create(
+        root_id=event.pk, successor_id=successor.pk if successor else None,
+        successor_offset=successor.offset if successor else None,
+    )
+    # Only template children belong to a release. Never follow the entire release chain.
+    members = [event, *event.children.filter(rule__isnull=False)]
+    for member in members:
+        member.removal = removal
+        member.save(update_fields=["removal", "updated_at"])
+    if successor:
+        successor.source_id = event.source_id
+        successor.offset = (successor.day - event.source.day).days if event.source_id else 0
+        successor.save(update_fields=["source", "offset", "updated_at"])
+
+
+def restore_from_bin(event):
+    removal = event.removal
+    active = Event.objects.filter(game_id=event.game_id)
+    if event.source_id and not active.filter(pk=event.source_id).exists():
+        raise ValidationError("上游事件已删除，请先还原上游事件。")
+    if event.version and active.filter(version=event.version).exists():
+        raise ValidationError("该版本号已重新使用，请先处理同名版本。")
+    if event.rule_id and active.filter(source_id=event.source_id, rule_id=event.rule_id).exists():
+        raise ValidationError("本版已重新生成同一模板事件，无法覆盖。")
+    successor = None
+    if removal.successor_id:
+        successor = active.filter(pk=removal.successor_id, source_id=event.source_id).first()
+        if not successor:
+            raise ValidationError("后续排期已变化，请先还原后续事件或核对关联关系。")
+    if event.version and event.source_id:
+        if active.filter(source_id=event.source_id).exclude(version="").exclude(pk=removal.successor_id).exists():
+            raise ValidationError("上游版本已有新的后续版本，请先核对排期。")
+    if successor:
+        # Free the predecessor's unique successor slot before restoring the removed release.
+        successor.source = event
+        successor.offset = removal.successor_offset
+        successor.save(update_fields=["source", "offset", "updated_at"])
+    for member in Event.all_objects.filter(removal=removal):
+        member.removal = None
+        member.save(update_fields=["removal", "updated_at"])
+
+
+def recalculate(game, original, unlocked=(), changed_successor_of=None):
     """Starts form a DAG. Ends depend only on starts and run in a second pass."""
     items = {e.pk: e for e in Event.objects.filter(game=game)}
     if any(e.source_id and e.source_id not in items for e in items.values()):
@@ -196,8 +240,9 @@ def recalculate(game, original, unlocked=()):
 
     for e in items.values():
         following = successors.get(e.source_id)
+        check_end = e.end_mode == End.NEXT and e.source_id == changed_successor_of
         if e.pk not in changed and e.source_id not in changed and not (
-                e.end_mode == End.NEXT and following and following.pk in changed):
+                check_end or (e.end_mode == End.NEXT and following and following.pk in changed)):
             continue
         if e.end_mode != End.MANUAL:
             anchor = {End.START: e, End.RELEASE: items.get(e.source_id),

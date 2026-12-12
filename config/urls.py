@@ -14,6 +14,9 @@ urlpatterns = [
     path("hoyo_next/admin/event/<int:pk>/", views.work, {"action": "edit"}, name="edit"),
     path("hoyo_next/admin/event/<int:pk>/extend/", views.work, {"action": "extend"}, name="extend"),
     path("hoyo_next/admin/event/<int:pk>/cancel/", views.work, {"action": "cancel"}, name="cancel"),
+    path("hoyo_next/admin/event/<int:pk>/delete/", views.work, {"action": "trash"}, name="trash"),
+    path("hoyo_next/admin/event/<int:pk>/restore/", views.work, {"action": "restore"}, name="restore"),
+    path("hoyo_next/admin/bin/", views.recycle_bin, name="recycle_bin"),
     path("hoyo_next/admin/setup/", views.setup, name="setup"),
     path("hoyo_next/admin/", admin.site.urls),
 ]

@@ -451,3 +451,94 @@ class PlannerTests(TestCase):
         page = self.client.get(self.board+f"?game=shared&ref={shared.pk}")
         self.assertEqual(page.context["timeline"], [b, shared, c])
         self.assertEqual(page.context["reference"], shared)
+
+    def recycle(self, action, e):
+        url = reverse(action, args=[e.pk])
+        preview = self.client.get(url)
+        self.assertEqual(preview.status_code, 200)
+        self.assertFalse(preview.context["form"].errors)
+        response = self.client.post(url, {"confirm":preview.context["token"]})
+        self.assertEqual(response.status_code, 302)
+        return preview
+
+    def test_bin_preserves_tag_identity_and_cancelled_status(self):
+        self.save(self.new+"?game=shared", self.new_data)
+        event = Event.objects.get()
+        self.save(reverse("cancel", args=[event.pk]), {})
+        self.recycle("trash", event)
+        self.assertFalse(Event.objects.exists())
+        self.assertEqual(self.client.get(reverse("edit", args=[event.pk])).status_code, 404)
+        self.assertContains(self.client.get(reverse("recycle_bin")), event.title)
+        self.recycle("restore", event)
+        restored = Event.objects.get(pk=event.pk)
+        self.assertTrue(restored.cancelled)
+        self.assertEqual(restored.tags.count(), 2)
+        self.assertContains(self.client.get(reverse("recycle_bin")), "回收站为空")
+
+    def test_delete_middle_version_keeps_later_release_and_relinks_pool(self):
+        a,b,c = self.versions()
+        schedule.generate([a,b,c], self.game.rule_set.all())
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule__name="下半卡池")
+        before = pool.end_day
+        preview = self.recycle("trash", b)
+        self.assertContains(preview, "将移入回收站 5 条，另调整 2 条关联日程")
+        self.assertEqual(sum(change["status"] == "移入回收站" for change in preview.context["changes"]), 5)
+        self.assertEqual(Event.objects.count(),10)
+        self.assertEqual(schedule.next_release(a),c)
+        c.refresh_from_db()
+        self.assertEqual(c.day, BASE+timedelta(days=84))
+        pool.refresh_from_db()
+        self.assertEqual(pool.end_day,c.day-timedelta(days=1))
+        self.recycle("restore", b)
+        self.assertEqual(Event.objects.count(),15)
+        self.assertEqual(schedule.next_release(a),b)
+        self.assertEqual(schedule.next_release(b),c)
+        pool.refresh_from_db()
+        self.assertEqual(pool.end_day,before)
+
+    def test_delete_last_version_releases_slot_and_pending_end(self):
+        a,b,c = self.versions()
+        schedule.generate([b], [self.game.rule_set.get(name="下半卡池")])
+        schedule.recalculate(self.game,{})
+        self.recycle("trash",c)
+        self.assertIsNone(b.children.get(rule__isnull=False).end_day)
+        schedule.releases(self.game,b,[(c.version,c.day)],None)
+        self.assertContains(self.client.get(reverse("restore",args=[c.pk])), "已重新使用")
+        self.assertEqual(Event.objects.filter(version=c.version).count(),1)
+
+    def test_remove_single_rule_and_regenerate(self):
+        a,b,c = self.versions()
+        rule = self.game.rule_set.first()
+        schedule.generate([a],[rule])
+        child = a.children.get(rule=rule)
+        self.recycle("trash",child)
+        self.assertFalse(a.children.filter(rule=rule).exists())
+        self.assertEqual(schedule.generate([a],[rule]),[])
+        self.assertContains(self.client.get(reverse("restore",args=[child.pk])), "无法覆盖")
+
+    def test_remove_repeat_keeps_neighbors(self):
+        self.save(self.new, dict(self.new_data, count=3))
+        a,b,c = Event.objects.order_by("day")
+        for target in [b,a]:
+            self.recycle("trash",target)
+            self.assertEqual(len(self.client.get(self.board).context["groups"]),1)
+            self.assertEqual(Event.objects.get(pk=c.pk).day, c.day)
+            self.recycle("restore",target)
+            self.assertEqual(Event.objects.get(pk=b.pk).source_id, a.pk)
+            self.assertEqual(Event.objects.get(pk=c.pk).source_id, b.pk)
+
+    def test_trash_requires_fresh_signed_post_and_staff(self):
+        event = self.versions()[0]
+        url = reverse("trash",args=[event.pk])
+        token = self.client.get(url).context["token"]
+        self.client.get(url,{"confirm":token})
+        self.client.post(url,{})
+        self.assertEqual(Event.objects.count(),3)
+        event.note = "修订"
+        event.save()
+        self.assertContains(self.client.post(url,{"confirm":token}),"重新预览")
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code,302)
+        self.assertEqual(self.client.get(reverse("recycle_bin")).status_code,302)
+        self.assertEqual(Event.objects.count(),3)

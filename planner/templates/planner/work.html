@@ -2,7 +2,8 @@
 {% block content %}
 <div class="row"><a href="{% url 'board' %}?game={{ scope }}">‹ {{ game|default:"通用事件" }}</a><span class="sub">北京时间</span></div>
 <div class="row"><h1>{{ heading }}</h1>
-{% if action == 'edit' %}<a href="{% url 'cancel' event.pk %}" class="push">{% if event.cancelled %}恢复事件{% else %}取消事件{% endif %}</a>{% endif %}
+{% if action == 'edit' %}<a href="{% url 'cancel' event.pk %}" class="push">{% if event.cancelled %}恢复事件{% else %}取消事件{% endif %}</a>
+<a href="{% url 'trash' event.pk %}" class="button danger">删除事件</a>{% endif %}
 {% if action == 'generate' %}<a class="push" href="{% url 'admin:planner_rule_changelist' %}?game__id__exact={{ game.pk }}">管理模板</a>{% endif %}
 </div>
 <form method="post" id="plan" data-action="{{ action }}">{% csrf_token %}
@@ -29,6 +30,13 @@
 {% elif action == 'generate' %}
   <p>默认模板仅供试排，使用前请核对该游戏的规则。已生成和已取消的项目会跳过。</p>
   <div class="fields">{{ form.as_div }}</div>
+{% elif recycle %}
+  <h2>{{ event.title }} · {{ event.day|date:"Y-m-d" }}</h2>
+  {% if action == 'trash' %}
+    <p>删除后可从回收站还原。{% if event.version %}该版关联的立绘、前瞻、卡池等将整组移入回收站，后续版本保留。{% elif event.series %}只删除这一次，保留后续日程。{% else %}只移走当前事件。{% endif %}</p>
+  {% else %}
+    <p>按原有标记和关联关系还原。请核对当前排期推算出的日期。</p>
+  {% endif %}
 {% elif action == 'cancel' %}
   <h2>{{ event.title }} · {{ event.day|date:"Y-m-d" }}</h2>
   <p>{% if event.cancelled %}恢复后仍沿用原有的时间关联。{% else %}取消后保留记录和时间关联，批量补齐时不会重复生成。{% endif %}</p>
@@ -44,18 +52,18 @@
   <datalist id="tag-list">{% for t in tags %}<option value="{{ t.name }}"></option>{% endfor %}</datalist>
   <p>首次标为已官宣时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>
 {% endif %}
-<div class="row"><button type="submit" class="{% if action != 'extend' or not preview %}primary{% endif %}">{% if action == 'extend' and preview %}重新预览{% else %}预览变更{% endif %}</button>
-<a href="{% url 'board' %}?game={{ scope }}">返回</a></div>
+<div class="row">{% if not recycle %}<button type="submit" class="{% if action != 'extend' or not preview %}primary{% endif %}">{% if action == 'extend' and preview %}重新预览{% else %}预览变更{% endif %}</button>{% endif %}
+{% if action == 'restore' %}<a href="{% url 'recycle_bin' %}">返回回收站</a>{% else %}<a href="{% url 'board' %}?game={{ scope }}">返回</a>{% endif %}</div>
 </div>
 {% if preview %}<section class="box" id="preview" aria-live="polite">
-<h2>变更预览 · {{ changes|length }} 条</h2>
+<h2>{% if recycle %}将{% if action == 'trash' %}移入回收站{% else %}还原{% endif %} {{ affected }} 条{% if adjusted %}，另调整 {{ adjusted }} 条关联日程{% endif %}{% else %}变更预览 · {{ changes|length }} 条{% endif %}</h2>
 {% for n in notices %}<p class="warn">{{ n }}</p>{% endfor %}
 {% for item in changes %}
 <div class="diff"><div><strong>{{ item.event.title }}</strong>
-<small>{{ item.status }} · {% if item.event.official %}已官宣{% else %}预测{% endif %}{% if item.event.locked %} · 开始锁定{% endif %}{% if item.event.end_locked and item.event.end_day %} · 结束锁定{% endif %}</small></div>
+<small>{{ item.status }} · {% if item.event.official %}已官宣{% else %}预测{% endif %}{% if recycle and item.event.published %} · 已发布{% endif %}{% if item.event.locked %} · 开始锁定{% endif %}{% if item.event.end_locked and item.event.end_day %} · 结束锁定{% endif %}</small></div>
 <div>{% if item.old and item.old != item.new %}<small>原定 {{ item.old }}</small>{% endif %}{{ item.new }}</div></div>
 {% endfor %}
-{% if changes %}<button type="submit" class="primary" name="confirm" value="{{ token }}">确认保存 {{ changes|length }} 条</button>{% else %}<p>没有需要保存的变更。</p>{% endif %}
+{% if changes %}<button type="submit" class="{% if action == 'trash' %}danger{% else %}primary{% endif %}" name="confirm" value="{{ token }}">{% if action == 'trash' %}确认移入回收站{% elif action == 'restore' %}确认还原{% else %}确认保存 {{ changes|length }} 条{% endif %}</button>{% else %}<p>没有需要保存的变更。</p>{% endif %}
 </section>{% endif %}
 </form>
 {% endblock %}
