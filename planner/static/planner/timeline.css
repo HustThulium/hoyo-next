@@ -15,7 +15,7 @@ nav{background:#242529;border-bottom:1px solid #333338;min-height:56px;padding:0
 nav a{color:#dadadb;padding:10px;border-radius:8px;font-weight:550}
 nav a:hover{background:var(--hover);text-decoration:none}
 nav svg{width:20px;height:20px}
-.brand{letter-spacing:1.5px;font-weight:800;font-size:13px}
+.brand{letter-spacing:.075em;font-weight:750;color:#eee}
 .brand b{color:var(--accent)}
 main{flex:1;width:min(960px,92%);margin:0 auto;padding:40px 0 24px}
 header{justify-content:space-between;margin-bottom:24px}
@@ -63,13 +63,20 @@ h3 time{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-t
 summary:hover,.event[open]{background:var(--hover)}
 summary:focus-visible{outline-offset:-3px}
 .content,.info{overflow-wrap:anywhere}
+.content{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 9px}
 .content strong{font-size:16px;font-weight:620}
-.meta{margin-top:4px;gap:5px}
+.kind{display:inline-flex;align-items:center;gap:4px;justify-self:start;color:#85dccd;font-size:13px;font-weight:600;border-radius:5px;padding:2px 7px;background:color-mix(in srgb,currentColor 11%,transparent)}
+.kind svg{width:15px;height:15px;stroke-width:2}
+.kind-update{color:#91c4ff}
+.kind-preview{color:#c6abff}
+.kind-art{color:#ffa8cd}
+.kind-pool{color:#ffcf83}
+.meta,.cast{grid-column:1/-1}
+.meta{gap:6px}
 .tag{border-radius:4px;background:#3c4053;color:#cad3ff;padding:1px 6px;font-size:12px}
-.cast{display:block;color:#dedfeb;font-size:14px;margin-top:5px}
+.cast{color:#dedfeb;font-size:14px}
 .when{font-size:16px;font-weight:550;text-align:right;margin-right:10px}
-.when small{font-weight:400}
-.state{color:#f2c387;font-size:13px;gap:5px;justify-self:start}
+.state{grid-column:4;color:#f2c387;font-size:13px;gap:5px;justify-self:start}
 .state svg{width:15px;height:15px}
 .yes{color:var(--green)}
 .arrow{display:block;width:8px;height:8px;border:solid #a7aaba;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-4px 2px 0 0}
@@ -110,10 +117,15 @@ footer a{color:inherit;margin-left:15px}
   .icon{width:36px;height:36px;border-radius:9px}
   .arrow{grid-column:4;width:7px;height:7px}
   .content strong,.when{font-size:14px}
-  .meta,.cast,.state,.when small{font-size:12px}
-  .meta{margin-top:3px}
+  .meta,.cast,.state,.kind{font-size:12px}
+  .content{gap:4px 6px}
+  .content strong{grid-column:1/-1;grid-row:1}
+  .kind{padding:1px 5px;gap:3px}
+  .kind svg{width:14px;height:14px}
+  .meta{grid-column:2;gap:4px}
   .state,.when{grid-column:3;justify-self:end;margin:0}
   .state{grid-row:2}
+  .content + .state{grid-row:1/3}
   .info{padding:0 12px 14px;font-size:13px}
   .ongoing>summary{padding:13px 10px;gap:5px;font-size:14px}
   .ongoing>summary small{font-size:12px;margin-right:6px}

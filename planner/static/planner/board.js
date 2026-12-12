@@ -98,7 +98,7 @@
   }
   selectors.forEach(s => s.onchange = () => {
     feedback.classList.remove('warn');
-    feedback.textContent = selectors[0].value === '1' ? '新官宣会锁定已有时间' :
+    feedback.textContent = selectors[0].value === '1' ? '设为已确认后会锁定已有时间' :
       selectors[0].value === '0' ? '改回预测保留时间锁' : '';
     sync();
   });
@@ -117,7 +117,7 @@
     for (const field of fields) {
       const button = row.querySelector('[data-field='+field+']');
       button.setAttribute('aria-pressed', String(item[field]));
-      button.textContent = field === 'official' ? (item.official ? '已官宣' : '预测') :
+      button.textContent = field === 'official' ? (item.official ? '已确认' : '预测') :
         (item.published ? '已发布' : '草稿');
     }
     const locks = row.querySelector('.locks');
@@ -152,7 +152,7 @@
       const n = data.events.filter(e => e.changed).length;
       feedback.textContent = n ? '已更新 '+n+' 条' : '所选状态没有变化';
       if (data.events.some(e => e.announcementChanged)) feedback.textContent += changes.official ?
-        ' · 新官宣时间已锁定' : ' · 时间锁保持不变';
+        ' · 已锁定新确认的时间' : ' · 时间锁保持不变';
     } catch (err) {
       feedback.classList.add('warn');
       feedback.textContent = err instanceof SyntaxError || err instanceof TypeError ?

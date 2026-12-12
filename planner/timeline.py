@@ -21,7 +21,7 @@ def published_events():
     return Event.objects.filter(published=True, cancelled=False)
 
 
-def in_window(events, now, span):
+def current_and_upcoming(events, now):
     today, clock = now.date(), now.time()
     # Intervals can overlap the start of the window. Date-only ends are inclusive.
     open_end = Q(end_day__gt=today) | (
@@ -29,10 +29,7 @@ def in_window(events, now, span):
     )
     waiting = Q(end_day=None) & ~Q(end_mode=End.MANUAL)
     upcoming = Q(day__gt=today) | (Q(day=today) & (Q(clock=None) | Q(clock__gte=clock)))
-    events = events.filter(open_end | waiting | (Q(end_day=None) & upcoming))
-    if span != "all":
-        events = events.filter(day__lt=today + timedelta(days=int(span)))
-    return events
+    return events.filter(open_end | waiting | (Q(end_day=None) & upcoming))
 
 
 def public_link(value):
@@ -70,16 +67,17 @@ def timeline(request):
         span = "42"
     kinds = list(Kind.objects.all())
     kind = next((k for k in kinds if k.code == params.get("type")), None)
-    visible = published_events()
-    tags = list(Tag.objects.filter(event__in=visible).distinct())
-    tag = next((t for t in tags if str(t.pk) == params.get("tag")), None)
-
-    events = in_window(visible, now, span)
+    events = current_and_upcoming(published_events(), now)
     if selected:
         scope = Q(game_id__in=selected)
         events = events.filter(scope | Q(game=None) if shared else scope)
     elif not shared:
         events = events.exclude(game=None)
+    # Keep the tag list stable while changing the range, type or confirmation filter.
+    tags = list(Tag.objects.filter(event__in=events).distinct())
+    tag = next((t for t in tags if str(t.pk) == params.get("tag")), None)
+    if span != "all":
+        events = events.filter(day__lt=now.date() + timedelta(days=int(span)))
     if official:
         events = events.filter(official=True)
     if kind:
@@ -94,10 +92,9 @@ def timeline(request):
         if event.game_id:
             event.game = by_id[event.game_id]
         event.public_link = public_link(event.link)
-        event.pending = not event.end_day and event.end_mode != End.MANUAL
         started = event.day < now.date() or (
             event.day == now.date() and event.clock is not None and event.clock <= now.time())
-        if started and (event.end_day or event.pending):
+        if started and (event.end_day or event.end_mode != End.MANUAL):
             active.append(event)
         else:
             upcoming.append(event)
@@ -105,6 +102,8 @@ def timeline(request):
     days = [{"date": day, "relative": relative((day - now.date()).days), "events": list(rows)}
             for day, rows in groupby(upcoming, key=lambda e: e.day)]
     future = params.copy()
+    if not tag:
+        future.pop("tag", None)
     future["days"] = "all"
     return render(request, "planner/timeline.html", {
         "future_query": future.urlencode(),

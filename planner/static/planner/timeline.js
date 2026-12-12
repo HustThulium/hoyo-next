@@ -30,20 +30,28 @@
     const url = form.action + query();
     const results = document.querySelector('#results');
     results.setAttribute('aria-busy', 'true');
+    copy.disabled = true;
     try {
       const res = await fetch(url, {signal:controller.signal});
       if (!res.ok) throw Error();
       const page = new DOMParser().parseFromString(await res.text(), 'text/html');
       if (controller.signal.aborted) return;
       const fresh = page.querySelector('#results');
+      // The server clears a tag if no selected game still uses it.
+      const tags = page.querySelector('select[name=tag]');
+      const selectedTag = tags.value;
+      form.elements.tag.replaceChildren(...tags.options);
+      form.elements.tag.value = selectedTag;
       const open = results.querySelector('.ongoing')?.open;
       if (open && fresh.querySelector('.ongoing')) fresh.querySelector('.ongoing').open = true;
       results.replaceWith(fresh);
       document.querySelector('header p').textContent = page.querySelector('header p').textContent;
       if (remember) save();
-      history.replaceState(null, '', url);
+      history.replaceState(null, '', form.action + query());
     } catch {
       if (!controller.signal.aborted) location.assign(url);
+    } finally {
+      if (!controller.signal.aborted) copy.disabled = false;
     }
   }
 

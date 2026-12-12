@@ -2,7 +2,7 @@
 {% load static %}
 {% block content %}
 <div class="row"><h1>排期工作台</h1><span class="sub">北京时间 · <span id="total">{{ events|length }} 条日程</span></span>
-{% if events %}<label class="check push filter-official"><input id="show-official" type="checkbox" role="switch" checked>显示已官宣</label>{% endif %}
+{% if events %}<label class="check push filter-official"><input id="show-official" type="checkbox" role="switch" checked>显示已确认</label>{% endif %}
 </div>
 <div class="row games">
 {% for g in games %}<a class="button {% if g.pk == game.pk %}selected{% endif %}" href="?game={{ g.pk }}">{{ g.name }}</a>{% endfor %}
@@ -22,7 +22,7 @@
 <span class="sub">{% if v.duration %}持续 {{ v.duration }} 天{% else %}末版 · 可续排{% endif %}{% if v.cancelled %} · 已取消{% endif %}</span>
 </a>{% endfor %}
 </div>
-<p id="hidden-versions" hidden>所有版本均已官宣。</p>
+<p id="hidden-versions" hidden>所有版本均已确认。</p>
 {% else %}
 <div class="box empty"><h3>从一次已知的版更开始</h3><p>填入版本号和更新日，即可预排后续版本，再按需要生成前瞻、立绘和卡池。</p></div>
 {% endif %}
@@ -42,7 +42,7 @@
     </select>
     <button>对照</button>
   </form>
-  <p>按北京时间列出各游戏前后最近的版更及同日更新。包含草稿和已官宣版本，不含已取消的记录。</p>
+  <p>按北京时间列出各游戏前后最近的版更及同日更新。包含草稿和已确认版本，不含已取消的记录。</p>
   <div class="box timeline">
     {% for item in timeline %}
     <a class="compare-row{% if not item.game_id %} reference{% endif %}" href="{% url 'edit' item.pk %}">
@@ -69,8 +69,8 @@
     <label class="check"><input type="checkbox" id="pick-all">全选</label>
     <span id="picked">已选 0 条</span>
     <div id="bulk-options" hidden>
-      <select aria-label="批量设置官宣状态" id="bulk-official">
-        <option value="">官宣不变</option><option value="1">设为已官宣</option><option value="0">改为预测</option>
+      <select aria-label="批量设置确认状态" id="bulk-official">
+        <option value="">确认状态不变</option><option value="1">设为已确认</option><option value="0">改为预测</option>
       </select>
       <select aria-label="批量设置发布状态" id="bulk-published">
         <option value="">发布不变</option><option value="1">设为已发布</option><option value="0">改为草稿</option>
@@ -105,12 +105,12 @@
           {% if e.next_release %} · 截止关联 {{ e.next_release.version }}{% endif %}</small>
         </div>
       </div>
-      <div class="when{% if e.expired %} expired{% endif %}" data-expiry="{{ e.expiry|date:'U' }}">{{ e.day|date:"Y-m-d D" }}　{% if not game and not e.clock %}全天{% else %}{{ e.clock|time:"H:i"|default:"时间待定" }}{% endif %}
+      <div class="when{% if e.expired %} expired{% endif %}" data-expiry="{{ e.expiry|date:'U' }}">{{ e.day|date:"Y-m-d D" }}　{% if not game and not e.clock %}全天{% else %}{{ e.clock|time:"H:i" }}{% endif %}
         {% if e.end_day %}<small>至 {{ e.end_day|date:"Y-m-d" }} {{ e.end_clock|time:"H:i" }}</small>{% elif e.end_mode != 'manual' %}<small>结束待定</small>{% endif %}
         <small class="past-note">已过期</small>
       </div>
       <div class="flags">
-        <button data-field="official" aria-label="{{ e.title }} 已官宣" aria-pressed="{{ e.official|yesno:'true,false' }}" title="切换官宣状态。新官宣会锁定已有时间，改回预测保留时间锁。"{% if e.cancelled %} disabled{% endif %}>{% if e.official %}已官宣{% else %}预测{% endif %}</button>
+        <button data-field="official" aria-label="{{ e.title }} 已确认" aria-pressed="{{ e.official|yesno:'true,false' }}" title="切换确认状态。设为已确认后会锁定已有时间，改回预测保留时间锁。"{% if e.cancelled %} disabled{% endif %}>{% if e.official %}已确认{% else %}预测{% endif %}</button>
         <button data-field="published" aria-label="{{ e.title }} 已发布" aria-pressed="{{ e.published|yesno:'true,false' }}" title="已发布的有效日程可在前台查看"{% if e.cancelled %} disabled{% endif %}>{% if e.published %}已发布{% else %}草稿{% endif %}</button>
       </div>
       <small class="locks" data-free="{% if e.source_id %}跟随{% else %}独立{% endif %}">{% if e.locked and e.end_locked %}起止锁定{% elif e.locked %}开始锁定{% elif e.end_locked %}结束锁定{% elif e.source_id %}跟随{% else %}独立{% endif %}</small>
@@ -121,9 +121,9 @@
     {% endfor %}
   </div>
   {% endfor %}
-  <div class="box empty" id="hidden-events" hidden>日程均已官宣。<button class="quiet" id="restore-official">显示全部</button></div>
+  <div class="box empty" id="hidden-events" hidden>日程均已确认。<button class="quiet" id="restore-official">显示全部</button></div>
 </div>
-<script defer src="{% static 'planner/board.js' %}?v=2"></script>
+<script defer src="{% static 'planner/board.js' %}?v=3"></script>
 {% elif game %}<div class="box empty">暂无事件，临时活动可直接单次新增。</div>{% endif %}
 {% if game %}
 <div class="append-version">

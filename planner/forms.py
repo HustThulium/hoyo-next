@@ -129,7 +129,7 @@ class EventForm(forms.Form):
     day = date_field("开始日期")
     clock = clock_field("开始时刻")
     locked = forms.BooleanField(label="锁定开始", required=False)
-    official = forms.BooleanField(label="已官宣", required=False)
+    official = forms.BooleanField(label="已确认", required=False)
     end_mode = forms.ChoiceField(label="结束依据", choices=End.choices)
     end_offset = forms.IntegerField(label="结束偏移（天）", min_value=-365, max_value=365,
                                     initial=0, required=False)

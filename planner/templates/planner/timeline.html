@@ -5,17 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>米游日程 · HoYo Next</title>
-  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=2">
-  <script defer src="{% static 'planner/timeline.js' %}?v=2"></script>
+  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=3">
+  <script defer src="{% static 'planner/timeline.js' %}?v=3"></script>
 </head>
 <body>
 <nav aria-label="站点导航">
   <a href="{{ site.home|default:'/' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10H14v-7h-4v7H3Z"/></svg>主页</a>
-  <span class="brand">HOYO <b>NEXT</b></span>
 </nav>
 <main>
   <header>
-    <div><h1>米游日程</h1><p>{{ today|date:"Y 年 n 月 j 日" }}　周{{ today|date:"D"|last }} · 北京时间</p></div>
+    <div><h1 class="brand" aria-label="HoYo Next 米游日程">HOYO <b>NEXT</b></h1><p>{{ today|date:"Y 年 n 月 j 日" }}　周{{ today|date:"D"|last }} · 北京时间</p></div>
     <button id="copy" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg><span aria-live="polite">分享日程</span></button>
   </header>
   <input id="share-link" aria-label="复制日程链接" readonly hidden>
@@ -39,7 +38,7 @@
       <select name="days" aria-label="日期范围">
         {% for value,label in ranges.items %}<option value="{{ value }}"{% if span == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
-      <label><input name="official" type="checkbox" value="1" {% if official %}checked{% endif %}>仅看官宣</label>
+      <label><input name="official" type="checkbox" value="1" {% if official %}checked{% endif %}>仅看确认</label>
       <input type="hidden" name="shared" value="0">
       <label><input name="shared" type="checkbox" value="1" {% if shared %}checked{% endif %}>通用事件</label>
       <button type="submit" id="apply">应用</button>
@@ -49,7 +48,7 @@
   <div id="results">
     {% if active %}
     <details class="ongoing">
-      <summary><i></i>进行中 <span>{{ active|length }}</span><small>{% if active.0.end_day %}最近结束　{{ active.0.end_day|date:"n月j日" }} {{ active.0.end_clock|time:"H:i" }}{% else %}结束待定{% endif %}</small><i class="arrow"></i></summary>
+      <summary><i></i>进行中 <span>{{ active|length }}</span><small>{% if active.0.end_day %}最近结束　{{ active.0.end_day|date:"n月j日" }} {{ active.0.end_clock|time:"H:i" }}{% endif %}</small><i class="arrow"></i></summary>
       {% for e in active %}{% include "planner/record.html" with ongoing=True %}{% endfor %}
     </details>
     {% endif %}

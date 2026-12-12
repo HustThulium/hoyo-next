@@ -77,7 +77,7 @@ class TimelineTests(TestCase):
         page = self.page()
         self.assertNotContains(page,"过期")
         self.assertContains(page, "临近关闭", count=1)
-        self.assertContains(page,"结束待定")
+        self.assertNotContains(page,"待定")
         self.assertEqual([e.title for e in page.context["active"]],
                          ["临近关闭","持续到今天","刚开始","截止不确定"])
         self.assertEqual(page.context["count"],1)
@@ -100,12 +100,47 @@ class TimelineTests(TestCase):
         self.assertContains(page,"月光活动")
         self.assertEqual(page.context["count"],1)
 
+    def test_tag_options_follow_games_and_shared_events(self):
+        common, first, second, holiday, expired = [
+            Tag.objects.create(name=name) for name in ("共用", "独有甲", "独有乙", "节假日", "过去")
+        ]
+        a, b = self.games[:2]
+        self.event("游戏甲").tags.add(common, first)
+        self.event("游戏乙", game=1, day=55).tags.add(common, second)
+        self.event("节日", game=None).tags.add(holiday)
+        self.event("已结束", day=-1).tags.add(expired)
+        page = self.page(game=a.pk, tag=second.pk)
+        self.assertEqual(page.context["tags"], [common, first, holiday])
+        self.assertIsNone(page.context["tag"])
+        self.assertNotContains(page, "独有乙")
+        self.assertEqual(page.context["count"], 2)
+        self.assertNotIn("tag=", page.context["future_query"])
+        page = self.page(game=[a.pk, b.pk], shared="0", tag=first.pk)
+        self.assertEqual(page.context["tags"], [common, first, second])
+        self.assertEqual(page.context["tag"], first)
+        self.assertEqual(page.context["count"], 1)
+        page = self.page(game=b.pk, shared="0", tag=first.pk, days="all")
+        self.assertEqual(page.context["tags"], [common, second])
+        self.assertContains(page, "游戏乙")
+
+    def test_type_icons_and_confirmation_text(self):
+        for kind in self.kinds:
+            self.event(kind, kind=kind, official=True)
+        page = self.page(official="1")
+        self.assertContains(page, "仅看确认")
+        self.assertContains(page, "已确认")
+        self.assertNotContains(page, "官宣")
+        self.assertNotContains(page, 'class="when"')
+        for kind in self.kinds:
+            self.assertContains(page, f'kind-{kind}"')
+
     @override_settings(SITE={})
     def test_detail_changes_and_withdrawal(self):
         event = self.event("本期卡池", kind="pool", characters=["角色甲","角色乙"],
                            link="https://example.com/notice")
         page = self.page()
-        for value in ("角色甲 · 角色乙", "https://example.com/notice", "时间待定", "个人预测"):
+        self.assertNotContains(page,"时间待定")
+        for value in ("角色甲 · 角色乙", "https://example.com/notice", "个人预测"):
             self.assertContains(page,value)
         self.assertNotContains(page,"<img")
         event.day += timedelta(days=3)
