@@ -1,9 +1,25 @@
 """Visibility, time precision and ordering shared by the HTML and v1 API."""
 from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.db.models import F, Q
+from django.http import HttpResponseNotFound
 
 from .models import End, Event
+
+
+class PrivateAdmin:
+    """In the private deployment only serve admin on the loopback tunnel host."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if settings.PRIVATE_ADMIN and request.path_info.startswith("/hoyo_next/admin"):
+            if request.get_host().split(":", 1)[0] != "127.0.0.1":
+                return HttpResponseNotFound()
+            request.hoyo_production = True
+        return self.get_response(request)
 
 
 def published_events():

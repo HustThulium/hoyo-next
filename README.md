@@ -1,6 +1,8 @@
 # HoYo Next
 
-米游日程管理工具 · v0.5.0 统计与运维
+米游日程管理工具 · v1.0.0 · [MIT License](LICENSE)
+
+[米游日程](https://www.mihomo.com/hoyo_next/) · [API 文档](https://www.mihomo.com/hoyo_next/docs/) · [发布说明](docs/announcement.md) · [第三方资源说明](THIRD_PARTY_NOTICES.md)
 
 先按游戏安排版本更新，再补齐前瞻、立绘和卡池。单管理员后台维护日程，访客可按游戏和日期查看已发布内容。详见[需求与版本计划](docs/design.md)。
 

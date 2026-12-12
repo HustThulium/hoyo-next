@@ -1,0 +1,15 @@
+services:
+  app:
+    restart: unless-stopped
+    environment:
+      HOYO_PRIVATE_ADMIN: "1"
+      HOYO_SETUP: "0"
+      HOYO_DATA: /data/live
+    networks:
+      default:
+        aliases:
+          - hoyo-public
+networks:
+  default:
+    external: true
+    name: hoyo-production

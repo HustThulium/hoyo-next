@@ -33,6 +33,13 @@ class IsolatedOps(TestCase):
 
 
 class RequestTests(IsolatedOps):
+    def test_private_admin(self):
+        with self.settings(PRIVATE_ADMIN=True, ALLOWED_HOSTS=["example.org", "127.0.0.1"]):
+            for path in ("admin/", "admin/login/", "admin/stats/", "admin/setup/"):
+                self.assertEqual(self.client.get(ROOT + path, HTTP_HOST="example.org").status_code, 404)
+            self.assertEqual(self.client.get(ROOT, HTTP_HOST="example.org").status_code, 200)
+            self.assertEqual(self.client.get(STATS_URL, HTTP_HOST="127.0.0.1:18742").status_code, 302)
+
     def test_page_and_api_independent(self):
         self.client.get(ROOT)
         self.client.get(ROOT + "?game=1&shared=0")

@@ -8,9 +8,11 @@ DATA.mkdir(exist_ok=True)
 SECRET_KEY = os.environ["HOYO_SECRET_KEY"]
 DEBUG = os.getenv("HOYO_DEBUG") == "1"
 ALLOWED_HOSTS = os.getenv("HOYO_HOSTS", "localhost,127.0.0.1").split(",")
-SESSION_COOKIE_NAME = "hoyo_session"
-CSRF_COOKIE_NAME = "hoyo_csrf"
-SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = "/hoyo_next/"
+PRIVATE_ADMIN = os.getenv("HOYO_PRIVATE_ADMIN") == "1"
+# Different ports on the same loopback host share a cookie jar.
+SESSION_COOKIE_NAME = "hoyo_live_session" if PRIVATE_ADMIN else "hoyo_session"
+CSRF_COOKIE_NAME = "hoyo_live_csrf" if PRIVATE_ADMIN else "hoyo_csrf"
+SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = "/hoyo_next/admin/"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = os.getenv("HOYO_HTTPS") == "1"
 ROOT_URLCONF = "config.urls"
 LOGIN_URL = "/hoyo_next/admin/login/"
@@ -21,6 +23,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "planner.public.PrivateAdmin",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "planner.metrics.RequestCounts",
     "planner.api_http.PublicAPI",

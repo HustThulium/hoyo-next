@@ -2,6 +2,25 @@
 
 以下命令在项目目录执行，使用 Docker Compose v2 和 POSIX Shell。默认应用容器为 `app`，仅监听回环地址。运行目录和数据卷均按私有资料保管。
 
+## 独立生产部署
+
+生产实例和开发实例使用不同 Compose 项目、端口、数据卷、会话和密钥。以下为首次部署示例，假设代理容器名为 `web-nginx`。仓库目录需要独立的 `.env`，先按 README 生成新密钥。不要覆盖原实例配置。
+
+1. 创建专用 Docker 网络 `docker network create hoyo-production`，将代理接入 `docker network connect hoyo-production web-nginx`。只需执行一次。核对代理在此网络中的 IP。
+2. 在生产实例配置 `HOYO_PORT=18742`、`HOYO_HOSTS=站点域名,127.0.0.1` 和 `HOYO_API_TRUSTED_PROXIES=代理在专用网络中的IP`。管理页经 SSH 隧道访问本机 HTTP 回环端口，使用 `HOYO_HTTPS=0`。公网仅通过 HTTPS 反向代理访问公开页面，禁止转发管理请求、Cookie 和认证头。代理覆盖 X-Real-IP。开发与生产实例的会话名不同。
+3. 下文用 `prod` 指代生产 Compose 命令。这里的覆盖文件关闭首次设置页，将后台限制在回环主机名，设置自动重启及网络别名 `hoyo-public`。数据库存放在卷内 `/data/live`，备份位于 `/data/live/backups`。以下命令用于空白实例。
+
+```sh
+prod() { docker compose -p hoyo_prod -f compose.yaml -f compose.production.yaml "$@"; }
+prod build app
+prod run --rm --no-deps app python manage.py migrate --noinput
+prod run --rm --no-deps app python manage.py createsuperuser
+prod up -d --no-build app
+```
+
+4. 若迁移已有实例，先在旧实例生成快照。优先在独立目录演练，恢复前勿在新卷中初始化数据库。可用 `prod run --rm --no-deps -e HOYO_DATA=/tmp -v /secure/export:/seed:ro app python manage.py restore_copy /seed/快照目录 /data/live` 恢复至新卷，核对快照中的账号、排期和统计范围后再启动。首次正式迁移仅保留排期库中的业务数据及账号，排除会话和开发访问统计。
+5. 主站代理到 `hoyo-public:8000`，仅允许时间线、所需静态文件、公开查询和文档。检查域名、TLS、反向代理、后台隔离以及本机转发登录。运维时将下文的 `docker compose` 替换为 `prod`，卷内快照路径替换为实际路径。更新服务前先备份，保留原版本镜像及原卷。
+
 ## 日常检查
 
 ```sh

@@ -43,7 +43,7 @@ class TimelineTests(TestCase):
     @override_settings(SITE={"icp": "legacy-site-id", "home": "/home/"})
     def test_site_footer_belongs_to_host(self):
         page = self.page()
-        self.assertContains(page, "非官方日程 · 预测时间仅供参考", count=1)
+        self.assertContains(page, "非官方日程 · 预测日期及历年惯例活动仅供参考", count=1)
         self.assertContains(page, 'href="/home/"')
         for value in ("legacy-site-id", "beian.miit.gov.cn", "site-contact.js", "<footer"):
             self.assertNotContains(page, value)
