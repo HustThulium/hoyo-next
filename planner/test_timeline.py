@@ -39,6 +39,14 @@ class TimelineTests(TestCase):
         self.assertEqual(self.client.get(reverse("board")).status_code, 302)
         self.assertIn("no-store", self.page()["Cache-Control"])
 
+    @override_settings(SITE={"icp": "legacy-site-id", "home": "/home/"})
+    def test_site_footer_belongs_to_host(self):
+        page = self.page()
+        self.assertContains(page, "非官方日程 · 预测时间仅供参考", count=1)
+        self.assertContains(page, 'href="/home/"')
+        for value in ("legacy-site-id", "beian.miit.gov.cn", "site-contact.js", "<footer"):
+            self.assertNotContains(page, value)
+
     def test_no_private_event_or_metadata(self):
         for i, opt in enumerate([{"published":False}, {"cancelled":True}, {}]):
             e = self.event("未公开日程"+str(i), **opt)

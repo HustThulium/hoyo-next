@@ -20,7 +20,7 @@ nav svg{width:20px;height:20px}
 main{flex:1;width:min(960px,92%);margin:0 auto;padding:40px 0 24px}
 header{justify-content:space-between;margin-bottom:24px}
 h1{font-size:32px;letter-spacing:1px}
-header p,.caption span,small,.meta,footer{font-size:13px;color:var(--muted)}
+header p,.caption span,small,.meta,.timeline-note{font-size:13px;color:var(--muted)}
 header p{margin-top:4px}
 #copy{font-size:14px;color:var(--accent);min-height:40px;justify-content:center;min-width:110px}
 #share-link{width:100%;margin-bottom:14px}
@@ -86,8 +86,8 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
 .empty svg{width:32px;height:32px;color:var(--accent)}
 .empty p{margin:10px 0}
 .empty a{display:inline-block;margin:6px}
-footer{padding:22px 12px 32px;text-align:center}
-footer a{color:inherit;margin-left:15px}
+.timeline-note{padding:22px 12px 0;text-align:center}
+.timeline-note:last-child{padding-bottom:32px}
 [hidden]{display:none!important}
 @media(max-width:850px){
   .day{grid-template-columns:140px 1fr}
@@ -130,7 +130,6 @@ footer a{color:inherit;margin-left:15px}
   .ongoing>summary{padding:13px 10px;gap:5px;font-size:14px}
   .ongoing>summary small{font-size:12px;margin-right:6px}
   .ongoing .when{max-width:90px;font-size:12px}
-  footer a{display:block;margin:4px}
 }
 @media(max-width:520px){.prefix{display:none}}
 @media(max-width:360px){.game,#all{font-size:12px;gap:3px}.game .icon{width:20px;height:20px}}

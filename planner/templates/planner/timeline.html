@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>米游日程 · HoYo Next</title>
-  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=3">
+  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=4">
   <script defer src="{% static 'planner/timeline.js' %}?v=3"></script>
 </head>
 <body>
@@ -68,6 +68,6 @@
     {% endfor %}
   </div>
 </main>
-<footer>非官方日程 · 预测时间仅供参考{% if site.icp %}<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">{{ site.icp }}</a>{% endif %}</footer>
+<p class="timeline-note">非官方日程 · 预测时间仅供参考</p>
 </body>
 </html>
