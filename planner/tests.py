@@ -1,5 +1,6 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -7,8 +8,8 @@ from django.test import TestCase
 from django.urls import reverse
 
 from . import schedule
-from .models import Event, Game, Kind, Tag
-from .views import snapshot
+from .models import End, Event, Game, Kind, Tag
+from .views import expiration_time, snapshot
 
 BASE = date(2036, 12, 16)
 
@@ -204,9 +205,6 @@ class PlannerTests(TestCase):
         self.assertEqual(pool.end_day, BASE + timedelta(days=34))
 
     def test_elapsed_start_future_end(self):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
         a, b, c = self.versions()
         schedule.generate([a], [self.game.rule_set.get(name="下半卡池")])
         schedule.recalculate(self.game, {})
@@ -377,3 +375,30 @@ class PlannerTests(TestCase):
         c.save()
         self.assertContains(self.client.post(url, data), "已取消")
         self.assertFalse(Event.objects.filter(version="7.6").exists())
+
+    def test_expiry_with_and_without_clock(self):
+        tz = ZoneInfo("Asia/Shanghai")
+        event = Event(day=BASE, clock=time(12))
+        self.assertEqual(expiration_time(event), datetime(2036, 12, 16, 12, tzinfo=tz))
+        event.clock = None
+        self.assertEqual(expiration_time(event), datetime(2036, 12, 17, tzinfo=tz))
+
+    def test_interval_expiry_uses_end_and_pending_end_stays_open(self):
+        tz = ZoneInfo("Asia/Shanghai")
+        event = Event(day=BASE, clock=time(11), end_mode=End.NEXT, end_clock=time(15))
+        self.assertIsNone(expiration_time(event))
+        event.end_day = date(2036, 12, 31)
+        self.assertEqual(expiration_time(event), datetime(2036, 12, 31, 15, tzinfo=tz))
+        event.end_clock = None
+        self.assertEqual(expiration_time(event), datetime(2037, 1, 1, tzinfo=tz))
+
+    def test_board_highlights_elapsed_but_not_live_events(self):
+        self.versions()
+        self.save(self.new, dict(self.new_data, clock="12:00"))
+        self.save(self.new, dict(self.new_data, clock="11:00", end_day=BASE, end_clock="15:00"))
+        now = datetime(2036, 12, 16, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+        with patch("planner.views.now", return_value=now):
+            page = self.client.get(self.board)
+        self.assertContains(page, 'id="show-official"')
+        self.assertContains(page, 'class="when expired"', count=1)
+        self.assertNotContains(page, 'class="release-day expired"')

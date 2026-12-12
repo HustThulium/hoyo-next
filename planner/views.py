@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+from datetime import date, datetime, time, timedelta
 from functools import wraps
 
 from django import forms
@@ -14,6 +15,7 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.timezone import get_default_timezone, now
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -81,11 +83,31 @@ def board_groups(events, following):
     return result
 
 
+def expiration_time(event):
+    """A date with no clock stays current through the end of that local day."""
+    if event.end_day:
+        day, clock = event.end_day, event.end_clock
+    elif event.end_mode != End.MANUAL:
+        return None  # Waiting for the release that determines the closing time.
+    else:
+        day, clock = event.day, event.clock
+    deadline = datetime.combine(day, clock or time.min, tzinfo=get_default_timezone())
+    if clock is None:
+        if day == date.max:
+            return None
+        deadline += timedelta(days=1)
+    return deadline
+
+
 @staff
 def board(request):
     ctx = context(request)
     events = Event.objects.filter(game=ctx["game"]).select_related("kind", "source").prefetch_related(
         "tags").order_by("day", "clock", "pk")
+    current = now()
+    for event in events:
+        event.expiry = expiration_time(event)
+        event.expired = event.expiry is not None and event.expiry <= current
     ctx["versions"] = [e for e in events if e.version]
     following = {e.source_id: e for e in ctx["versions"]}
     for e in ctx["versions"]:

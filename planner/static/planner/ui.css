@@ -40,7 +40,19 @@ legend{color:var(--accent);margin-bottom:9px}
 .tile{padding:15px;color:inherit;overflow-wrap:anywhere}
 .tile strong{color:var(--accent);font-size:20px}
 .tile .row{margin-bottom:6px}
-[hidden]{display:none!important}
+[hidden],.entry.filtered{display:none!important}
+.filter-official{gap:4px;color:var(--sub)}
+.filter-official input[type=checkbox]{appearance:none;position:relative;min-height:0;width:36px;height:21px;padding:0;border-radius:20px;background:#454752}
+.filter-official input:before{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#eee}
+.filter-official input[type=checkbox]:checked{background:var(--accent)}
+.filter-official input:checked:before{left:17px;background:#25293b}
+.group-label{display:flex;align-items:center;gap:6px;padding:4px 16px 4px 52px;background:#32343c;box-shadow:inset 3px 0 var(--accent);color:var(--accent)}
+.group-label strong{font-size:15px;overflow-wrap:anywhere}
+.group-label .relation-tools{font-size:13px;color:var(--sub);white-space:nowrap}
+.when.expired,.when.expired small,.release-day.expired{color:#ff9699}
+.when:not(.expired) .past-note{display:none}
+.past-note{font-size:12px}
+#hidden-versions{margin:0}
 button:disabled{cursor:default;opacity:.5}
 .bulk-bar,#bulk-options,.identity,.flags,.pick{display:flex;align-items:center}
 .bulk-bar,#bulk-options{gap:10px;flex-wrap:wrap}
@@ -69,7 +81,7 @@ button:disabled{cursor:default;opacity:.5}
 .child .identity{padding-left:54px}
 .child .identity:before,.child .identity:after{content:"";position:absolute}
 .child .identity:before{left:12px;top:-11px;bottom:-11px;border-left:1px solid #70758b}
-.child:last-child .identity:before{bottom:50%}
+.child.last-child .identity:before{bottom:50%}
 .child .identity:after{left:12px;top:50%;width:30px;border-top:1px solid #70758b}
 .child .identity>div:before{content:"";position:absolute;left:35px;top:calc(50% - 3px);width:6px;height:6px;border:solid #949ab0;border-width:1px 1px 0 0;transform:rotate(45deg)}
 .when,.entry .link{font-size:14px}
@@ -122,7 +134,8 @@ button:disabled{cursor:default;opacity:.5}
   .child .identity:before,.child .identity:after{left:54px}
   .child .identity>div:before{left:77px}
   .child .identity:before{top:-1px;bottom:0}
-  .child:last-child .identity:before{bottom:50%}
+  .child.last-child .identity:before{bottom:50%}
+  .group-label{padding-left:42px}
 }
 @media(max-width:680px){
   nav,.row{gap:8px}nav .badge{display:none}
@@ -140,7 +153,8 @@ button:disabled{cursor:default;opacity:.5}
   .child .identity:before,.child .identity:after{left:54px}
   .child .identity:after{width:18px;top:23px}
   .child .identity>div:before{left:65px;top:20px}
-  .child:last-child .identity:before{bottom:auto;height:24px}
+  .child.last-child .identity:before{bottom:auto;height:24px}
+  .filter-official{min-height:40px}
   .bulk-bar,#bulk-options{gap:5px}
   .bulk-bar{padding:5px 0}
   .bulk-bar .check{min-height:33px}

@@ -1,10 +1,19 @@
 (() => {
   const board = document.querySelector('#event-board');
   const get = id => document.getElementById(id);
-  const picks = [...board.querySelectorAll('.pick input:not(:disabled)')];
+  const toggle = get('show-official');
+  const preference = 'hoyo-next:show-official';
+  const entries = [...board.querySelectorAll('.entry')];
+  const boxes = [...board.querySelectorAll('.pick input:not(:disabled)')];
+  let picks = boxes;
   const groups = [...board.querySelectorAll('.event-group')].map(group => ({
-    rows: picks.filter(box => group.contains(box)),
-    button: group.querySelector('.group-pick')
+    group, head: group.querySelector('.entry'),
+    children: [...group.querySelectorAll('.child')],
+    label: group.querySelector('.group-label'),
+    button: group.querySelector('.group-pick'),
+    disclosure: group.querySelector('.disclose'),
+    tools: group.querySelector('.relation-tools'),
+    boxes: [...group.querySelectorAll('.pick input:not(:disabled)')]
   }));
   const fields = ['official', 'published'];
   const selectors = fields.map(name => get('bulk-' + name));
@@ -13,8 +22,54 @@
   const feedback = get('feedback');
   let busy = false;
 
+  function updateFilter() {
+    const show = toggle.checked;
+    let hidden = 0;
+    for (const row of entries) {
+      const skip = !show && row.querySelector('[data-field=official]').getAttribute('aria-pressed') === 'true';
+      row.classList.toggle('filtered', skip);
+      if (skip) {
+        hidden++;
+        row.querySelector('.pick input').checked = false;
+      }
+      const tile = get('tile-' + row.dataset.id);
+      if (tile) tile.hidden = skip;
+    }
+    // Filtering excludes records from bulk actions. Folding a group only changes layout.
+    picks = boxes.filter(box => !box.closest('.filtered'));
+    for (const g of groups) {
+      g.rows = g.boxes.filter(box => !box.closest('.filtered'));
+      const remaining = g.children.filter(row => !row.classList.contains('filtered'));
+      const compact = g.head.classList.contains('filtered');
+      g.group.hidden = compact && !remaining.length;
+      if (!g.label) continue;
+      if (compact && g.label.hidden) {
+        g.label.prepend(g.disclosure);
+        g.label.append(g.tools);
+      } else if (!compact && !g.label.hidden) {
+        g.head.querySelector('.identity').prepend(g.disclosure);
+        g.head.querySelector('.identity small').append(g.tools);
+      }
+      g.label.hidden = !compact;
+      g.tools.hidden = g.disclosure.hidden = !remaining.length;
+      g.tools.querySelector('.relation-count').textContent = remaining.length;
+      for (const child of g.children) child.classList.toggle('last-child', child === remaining.at(-1));
+    }
+    get('total').textContent = show ? entries.length+' 条日程' : '显示 '+(entries.length-hidden)+' / '+entries.length+' 条';
+    get('hidden-events').hidden = hidden !== entries.length;
+    if (get('hidden-versions')) get('hidden-versions').hidden = Boolean(document.querySelector('.tile:not([hidden])'));
+  }
+
+  function refreshDates() {
+    const now = Date.now();
+    for (const date of document.querySelectorAll('[data-expiry]')) {
+      date.classList.toggle('expired', Boolean(date.dataset.expiry) && Number(date.dataset.expiry)*1000 <= now);
+    }
+  }
+
   function sync() {
     const n = selected().length;
+    toggle.disabled = busy;
     all.checked = n > 0 && n === picks.length;
     all.indeterminate = n > 0 && n < picks.length;
     all.disabled = busy || !picks.length;
@@ -37,9 +92,9 @@
   }
   all.onchange = () => choose(picks, all.checked);
   get('clear-picks').onclick = () => choose(picks, false);
-  for (const box of picks) box.onchange = () => choose([box], box.checked);
-  for (const {rows, button} of groups) {
-    if (button) button.onclick = () => choose(rows, !rows.every(box => box.checked));
+  for (const box of boxes) box.onchange = () => choose([box], box.checked);
+  for (const group of groups) {
+    if (group.button) group.button.onclick = () => choose(group.rows, !group.rows.every(box => box.checked));
   }
   selectors.forEach(s => s.onchange = () => {
     feedback.classList.remove('warn');
@@ -92,6 +147,7 @@
       const data = await response.json();
       if (!response.ok) throw Error(data.error || '未能保存，请刷新后重试。');
       data.events.forEach(render);
+      updateFilter();
       if (bulk) choose(picks, false);
       const n = data.events.filter(e => e.changed).length;
       feedback.textContent = n ? '已更新 '+n+' 条' : '所选状态没有变化';
@@ -116,5 +172,17 @@
     selectors.forEach((s,i) => { if (s.value) changes[fields[i]] = s.value === '1'; });
     save(selected().map(box => box.closest('.entry')), changes, true);
   };
+  toggle.onchange = () => {
+    try { localStorage.setItem(preference, String(toggle.checked)); } catch {}
+    feedback.textContent = '';
+    updateFilter();
+    sync();
+  };
+  get('restore-official').onclick = () => toggle.click();
+  try { toggle.checked = localStorage.getItem(preference) !== 'false'; } catch {}
+  updateFilter();
   sync();
+  refreshDates();
+  setInterval(refreshDates, 30000);
+  document.addEventListener('visibilitychange', refreshDates);
 })();
