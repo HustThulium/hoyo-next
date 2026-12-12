@@ -5,7 +5,18 @@
   const copy = document.querySelector('#copy');
   const field = document.querySelector('#share-link');
   const key = 'hoyo-next.timeline.v1';
-  let pending, timer;
+  let pending, timer, refreshTimer, dueAt;
+
+  // Only request a new timeline at a time boundary. A sleeping tab catches up on return.
+  function scheduleRefresh(seconds) {
+    clearTimeout(refreshTimer);
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
+    dueAt = Date.now() + seconds * 1000;
+    refreshTimer = setTimeout(refreshIfDue, seconds * 1000 + 100);
+  }
+  function refreshIfDue() {
+    if (!pending && !document.hidden && Date.now() >= dueAt) refresh(false, true);
+  }
 
   // Always include a range. Even a link with all default options overrides saved preferences.
   function query() {
@@ -22,11 +33,11 @@
     field.hidden = true;
     copy.querySelector('span').textContent = '分享日程';
   }
-  async function refresh(remember = true) {
+  async function refresh(remember = true, automatic = false) {
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
-    sync();
+    if (!automatic) sync();
     const url = form.action + query();
     const results = document.querySelector('#results');
     results.setAttribute('aria-busy', 'true');
@@ -42,20 +53,40 @@
       const selectedTag = tags.value;
       form.elements.tag.replaceChildren(...tags.options);
       form.elements.tag.value = selectedTag;
-      const open = results.querySelector('.ongoing')?.open;
-      if (open && fresh.querySelector('.ongoing')) fresh.querySelector('.ongoing').open = true;
+      const ongoing = fresh.querySelector('.ongoing');
+      if (ongoing && results.querySelector('.ongoing')?.open) ongoing.open = true;
+      if (automatic) {
+        for (const row of results.querySelectorAll('.event[open]')) {
+          const replacement = fresh.querySelector('[data-event="' + row.dataset.event + '"]');
+          if (replacement) {
+            replacement.open = true;
+            if (ongoing?.contains(replacement)) ongoing.open = true;
+          }
+        }
+      }
       results.replaceWith(fresh);
+      scheduleRefresh(Number(fresh.dataset.refreshAfter));
       document.querySelector('header p').textContent = page.querySelector('header p').textContent;
       if (remember) save();
-      history.replaceState(null, '', form.action + query());
+      if (!automatic || location.search) history.replaceState(null, '', form.action + query());
     } catch {
-      if (!controller.signal.aborted) location.assign(url);
+      if (controller.signal.aborted) return;
+      if (!automatic) location.assign(url);
+      else {
+        results.removeAttribute('aria-busy');
+        scheduleRefresh(60);
+      }
     } finally {
-      if (!controller.signal.aborted) copy.disabled = false;
+      if (!controller.signal.aborted) {
+        pending = null;
+        copy.disabled = false;
+      }
     }
   }
 
   document.querySelector('#apply').hidden = true;
+  scheduleRefresh(Number(document.querySelector('#results').dataset.refreshAfter));
+  document.addEventListener('visibilitychange', refreshIfDue);
   all.hidden = copy.hidden = false;
   all.onclick = () => {
     for (const g of games) g.checked = false;

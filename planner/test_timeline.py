@@ -20,7 +20,7 @@ class TimelineTests(TestCase):
     def setUp(self):
         self.url = reverse("timeline")
         p = patch("planner.timeline.timezone.localtime", return_value=self.now)
-        p.start()
+        self.localtime = p.start()
         self.addCleanup(p.stop)
 
     def event(self, title, day=0, game=0, kind="other", **kw):
@@ -74,6 +74,36 @@ class TimelineTests(TestCase):
         self.assertContains(self.page(days="all"),"边界排除")
         self.assertNotContains(self.page(days="7"),"边界包含")
         self.assertEqual(self.page(days="n/a").context["count"],4)
+
+    def test_refresh_moves_pool_between_groups_and_removes_it_after_end(self):
+        self.event("卡池开关", kind="pool", clock=time(12, 16),
+                   end_day=self.now.date(), end_clock=time(12, 20))
+        self.event("其他游戏", game=1, clock=time(12, 15, 30))
+        params = {"game": self.games[0].pk}
+        page = self.page(**params)
+        self.assertContains(page, 'data-refresh-after="61"')
+        self.assertEqual(page.context["count"], 1)
+        self.localtime.return_value = self.now.replace(minute=16, second=1)
+        page = self.page(**params)
+        self.assertEqual(page.context["refresh_after"], 240)
+        self.assertEqual(len(page.context["active"]), 1)
+        self.assertEqual(page.context["count"], 0)
+        self.localtime.return_value = self.now.replace(minute=20)
+        self.assertNotContains(self.page(**params), "卡池开关")
+
+    def test_refresh_at_beijing_midnight_and_date_only_end(self):
+        self.event("当天截止", -1, end_day=self.now.date())
+        self.event("元旦", 1, game=None)
+        self.localtime.return_value = self.now.replace(hour=23, minute=59, second=59, microsecond=500000)
+        page = self.page()
+        self.assertEqual(page.context["refresh_after"], 1)
+        self.assertContains(page, "当天截止")
+        self.assertContains(page, "明天")
+        self.localtime.return_value += timedelta(seconds=1)
+        page = self.page()
+        self.assertNotContains(page, "当天截止")
+        self.assertContains(page, "今天")
+        self.assertEqual(page.context["refresh_after"], 86400)
 
     def test_interval_boundaries_and_pending(self):
         self.event("过期", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,15))

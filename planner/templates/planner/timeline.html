@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>米游日程 · HoYo Next</title>
   <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=4">
-  <script defer src="{% static 'planner/timeline.js' %}?v=3"></script>
+  <script defer src="{% static 'planner/timeline.js' %}?v=4"></script>
 </head>
 <body>
 <nav aria-label="站点导航">
@@ -45,7 +45,7 @@
       <a class="reset" href="?days=42">重置</a>
     </div>
   </form>
-  <div id="results">
+  <div id="results" data-refresh-after="{{ refresh_after }}">
     {% if active %}
     <details class="ongoing">
       <summary><i></i>进行中 <span>{{ active|length }}</span><small>{% if active.0.end_day %}最近结束　{{ active.0.end_day|date:"n月j日" }} {{ active.0.end_clock|time:"H:i" }}{% endif %}</small><i class="arrow"></i></summary>

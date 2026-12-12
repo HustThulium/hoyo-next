@@ -1,5 +1,5 @@
 """Read-only timeline. Only use explicitly published event fields in the public UI."""
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from itertools import groupby
 from urllib.parse import urlsplit
 
@@ -44,6 +44,18 @@ def public_link(value):
 
 def relative(days):
     return {0: "今天", 1: "明天", 2: "后天"}.get(days, f"{days} 天后")
+
+
+def refresh_delay(now, events):
+    """Seconds to the next visible change, using the server's Beijing clock."""
+    today = now.date()
+    target = datetime.combine(today + timedelta(days=1), time.min, now.tzinfo)
+    for event in events:
+        for day, clock in ((event.day, event.clock), (event.end_day, event.end_clock)):
+            if day == today and clock is not None and clock >= now.time():
+                target = min(target, datetime.combine(today, clock, now.tzinfo))
+    # Cross the boundary even when a point event is rendered at its exact start.
+    return int((target - now).total_seconds()) + 1
 
 
 @never_cache
@@ -106,6 +118,7 @@ def timeline(request):
         future.pop("tag", None)
     future["days"] = "all"
     return render(request, "planner/timeline.html", {
+        "refresh_after": refresh_delay(now, events),
         "future_query": future.urlencode(),
         "site": settings.SITE, "today": now.date(), "games": games, "selected": selected,
         "kinds": kinds, "kind": kind, "tags": tags, "tag": tag, "official": official,
