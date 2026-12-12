@@ -1,7 +1,9 @@
 (() => {
   const form = document.querySelector('#filters');
-  const games = Array.from(form.querySelectorAll('[name=game]'));
-  const all = document.querySelector('#all');
+  const groups = [...form.querySelectorAll('.choices')].map(group => ({
+    all: group.querySelector('button'),
+    options: [...group.querySelectorAll('input[type=checkbox]')]
+  }));
   const copy = document.querySelector('#copy');
   const field = document.querySelector('#share-link');
   const key = 'hoyo-next.timeline.v1';
@@ -21,7 +23,7 @@
   // Always include a range. Even a link with all default options overrides saved preferences.
   function query() {
     const params = new URLSearchParams(new FormData(form));
-    for (const name of ['type', 'tag']) if (!params.get(name)) params.delete(name);
+    if (!params.get('tag')) params.delete('tag');
     if (form.querySelector('[type=checkbox][name=shared]').checked) params.delete('shared');
     return '?' + params.toString();
   }
@@ -29,7 +31,9 @@
     try { localStorage.setItem(key, query()); } catch {}
   }
   function sync() {
-    all.setAttribute('aria-pressed', !games.some(g => g.checked));
+    for (const {all, options} of groups) {
+      all.setAttribute('aria-pressed', !options.some(option => option.checked));
+    }
     field.hidden = true;
     copy.querySelector('span').textContent = '分享日程';
   }
@@ -87,25 +91,31 @@
   document.querySelector('#apply').hidden = true;
   scheduleRefresh(Number(document.querySelector('#results').dataset.refreshAfter));
   document.addEventListener('visibilitychange', refreshIfDue);
-  all.hidden = copy.hidden = false;
-  all.onclick = () => {
-    for (const g of games) g.checked = false;
-    refresh();
-  };
+  copy.hidden = false;
+  for (const {all, options} of groups) {
+    all.hidden = false;
+    all.onclick = () => {
+      for (const option of options) option.checked = false;
+      refresh();
+    };
+  }
   form.addEventListener('change', () => refresh());
   form.onsubmit = e => { e.preventDefault(); refresh(); };
-  document.addEventListener('click', e => {
-    const link = e.target.closest('.reset, #future');
-    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  document.querySelector('#reset-filters').onsubmit = e => {
     e.preventDefault();
-    if (link.id === 'future') form.elements.days.value = 'all';
-    else {
-      for (const g of games) g.checked = false;
-      form.elements.type.value = form.elements.tag.value = '';
-      form.elements.days.value = '42';
-      form.elements.official.checked = false;
-      form.querySelector('[type=checkbox][name=shared]').checked = true;
+    for (const {options} of groups) {
+      for (const option of options) option.checked = false;
     }
+    form.elements.tag.value = '';
+    form.elements.days.value = '42';
+    form.elements.official.checked = false;
+    form.querySelector('[type=checkbox][name=shared]').checked = true;
+    refresh();
+  };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#future') || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    form.elements.days.value = 'all';
     refresh();
   });
   copy.onclick = async () => {
@@ -129,7 +139,9 @@
     try { saved = localStorage.getItem(key); } catch {}
     if (saved) {
       const params = new URLSearchParams(saved);
-      for (const g of games) g.checked = params.getAll('game').includes(g.value);
+      for (const {options} of groups) {
+        for (const option of options) option.checked = params.getAll(option.name).includes(option.value);
+      }
       for (const select of form.querySelectorAll('select')) {
         if ([...select.options].some(o => o.value === params.get(select.name))) {
           select.value = params.get(select.name);

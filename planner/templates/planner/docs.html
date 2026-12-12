@@ -66,7 +66,7 @@
 <p>复制请求地址即可在第三方应用中使用。所有接口仅返回公开数据。草稿、已取消和回收站中的事件以及管理备注不会公开。</p>
 <details open><summary>时间、筛选与分页</summary>
 <p>列表按开始日期、时刻和 ID 升序，同日没有时刻的事件排在最后。只传 <code>days</code> 时，从今天起查询尚未开始和进行中的日程。指定 <code>start</code> 或 <code>end</code> 时按自然日计算，包含与区间重叠的卡池。起止均包含在内，最多 366 天。<code>days</code> 与 <code>end</code> 二选一。</p>
-<p>重复传入 <code>game</code> 可以选择多个游戏。默认包含通用事件，<code>shared=0</code> 排除。<code>type</code> 使用类型标识，<code>tag</code> 使用标签 ID。<code>source</code> 可取 confirmed 或 predicted。也可沿用时间线的 <code>official=1</code> 仅看确认。</p>
+<p>重复传入 <code>game</code> 可以选择多个游戏。默认包含通用事件，<code>shared=0</code> 排除。<code>type</code> 使用类型标识，<code>tag</code> 使用标签 ID。<code>source</code> 可取 confirmed 或 predicted。也可沿用时间线的 <code>official=1</code> 仅看已确认。</p>
 <p><code>total</code> 是分页前总数，<code>items</code> 是本页数据。列表每页默认 50 条，上限 100 条。通过 <code>offset</code> 翻页。最近事件默认取未来 366 天内最近的 1 条，不含进行中。</p></details>
 <details><summary>事件字段与时间精度</summary>
 <p>用稳定的 <code>id</code> 跟踪改期，<code>updated_at</code> 表示最后修改时间。<code>game</code> 为 null 表示通用事件。<code>start_time</code> 和 <code>end_time</code> 为空时仅知道日期，请勿补成零点。<code>end_pending</code> 表示等待后续排期确定截止日，<code>ongoing</code> 表示当前正在进行。<code>characters</code> 和 <code>tags</code> 为空时返回空数组。</p>

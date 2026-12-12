@@ -87,7 +87,7 @@ class Filters(Schema):
     type: str | None = Field(None, max_length=50, description="事件类型标识，如 pool")
     tag: Id | None = Field(None, description="标签 ID")
     source: Source | None = Field(None, description="confirmed 已确认，predicted 预测")
-    official: bool = Field(False, description="与前台相同，1 仅看确认，0 不限")
+    official: bool = Field(False, description="与前台相同，1 仅看已确认，0 不限")
     days: int | None = Field(None, ge=1, le=366, description="含起始日在内的天数，不能与 end 同用")
 
 
@@ -146,7 +146,7 @@ def event_page(request, params, *, nearest=False):
     if not 0 <= (end - start).days < 366:
         raise HttpError(422, "截止日不能早于起始日，含首尾最多 366 天。")
     if params.official and params.source == "predicted":
-        raise HttpError(422, "仅看确认与预测筛选不能同时使用。")
+        raise HttpError(422, "仅看已确认与预测筛选不能同时使用。")
 
     events = game_scope(published_events(), params.game, params.shared).filter(day__lte=end)
     if getattr(params, "start", None) or getattr(params, "end", None):

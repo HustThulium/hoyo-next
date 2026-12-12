@@ -139,6 +139,36 @@ class TimelineTests(TestCase):
         self.assertContains(page,"月光活动")
         self.assertEqual(page.context["count"],1)
 
+    def test_multi_type_with_game_and_time_filters(self):
+        active = self.event("进行中卡池", -1, kind="pool", official=True, end_day=self.now.date())
+        self.event("公开前瞻", kind="preview", official=True)
+        self.event("未选版更", kind="update", official=True)
+        self.event("另一款游戏", kind="preview", game=1, official=True)
+        self.event("未确认前瞻", kind="preview")
+        page = self.page(game=self.games[0].pk, type=["preview", "pool", "preview", "unknown"], official="1")
+        self.assertEqual(page.context["selected_types"], ["preview", "pool"])
+        self.assertEqual(page.context["active"], [active])
+        self.assertEqual(page.context["count"], 1)
+        self.assertContains(page, "公开前瞻")
+        self.assertContains(page, 'name="type" value="pool" checked')
+        self.assertContains(page, 'name="type" value="preview" checked')
+        self.assertContains(page, 'id="all-types" aria-pressed="false"')
+        self.assertContains(page, 'form="reset-filters"')
+        self.assertNotContains(page, '<select name="type"')
+
+    def test_type_links_and_unknown_types(self):
+        self.event("未来版更", 60, kind="update")
+        self.event("近期立绘", kind="art")
+        self.assertContains(self.page(type="art"), "近期立绘")
+        self.assertContains(self.page(type="unknown"), 'id="all-types" aria-pressed="true"')
+        page = self.page(type=["update","pool"])
+        self.assertEqual(page.context["count"], 0)
+        self.assertContains(page, "重置筛选")
+        future = self.client.get(self.url + "?" + page.context["future_query"])
+        self.assertEqual(future.context["selected_types"], ["update","pool"])
+        self.assertContains(future, "未来版更")
+        self.assertNotContains(future, "近期立绘")
+
     def test_tag_options_follow_games_and_shared_events(self):
         common, first, second, holiday, expired = [
             Tag.objects.create(name=name) for name in ("共用", "独有甲", "独有乙", "节假日", "过去")
@@ -166,7 +196,7 @@ class TimelineTests(TestCase):
         for kind in self.kinds:
             self.event(kind, kind=kind, official=True)
         page = self.page(official="1")
-        self.assertContains(page, "仅看确认")
+        self.assertContains(page, "仅看已确认")
         self.assertContains(page, "已确认")
         self.assertNotContains(page, "官宣")
         self.assertNotContains(page, 'class="when"')

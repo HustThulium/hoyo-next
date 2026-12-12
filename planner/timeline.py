@@ -52,7 +52,8 @@ def timeline(request):
     if span not in RANGES:
         span = "42"
     kinds = list(Kind.objects.all())
-    kind = next((k for k in kinds if k.code == params.get("type")), None)
+    requested_types = set(params.getlist("type"))
+    selected_types = [k.code for k in kinds if k.code in requested_types]
     events = current_and_upcoming(published_events(), now)
     events = game_scope(events, selected, shared)
     # Keep the tag list stable while changing the range, type or confirmation filter.
@@ -62,8 +63,8 @@ def timeline(request):
         events = events.filter(day__lt=now.date() + timedelta(days=int(span)))
     if official:
         events = events.filter(official=True)
-    if kind:
-        events = events.filter(kind=kind)
+    if selected_types:
+        events = events.filter(kind__code__in=selected_types)
     if tag:
         events = events.filter(tags=tag)
 
@@ -88,8 +89,8 @@ def timeline(request):
         "refresh_after": refresh_delay(now, events),
         "future_query": future.urlencode(),
         "site": settings.SITE, "today": now.date(), "games": games, "selected": selected,
-        "kinds": kinds, "kind": kind, "tags": tags, "tag": tag, "official": official,
+        "kinds": kinds, "selected_types": selected_types, "tags": tags, "tag": tag, "official": official,
         "ranges": RANGES, "span": span, "shared": shared, "active": active,
         "days": days, "count": len(upcoming), "filtered": bool(
-            selected or kind or tag or official or not shared or span != "42"),
+            selected or selected_types or tag or official or not shared or span != "42"),
     })

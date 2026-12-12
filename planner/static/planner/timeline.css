@@ -6,11 +6,11 @@ a:hover{text-decoration:underline}
 h1,h2,h3,p{margin:0}
 button,select,input{color:inherit;font:inherit}
 button,select,label,summary,input[type=checkbox]{cursor:pointer}
-button,select,.game,#share-link{background:var(--surface);border:1px solid var(--edge);border-radius:8px;padding:7px 12px}
-button:hover,select:hover,.game:hover{background:var(--hover)}
-:focus-visible,.game:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+button,select,.choices label,#share-link{background:var(--surface);border:1px solid var(--edge);border-radius:8px;padding:7px 12px}
+button:hover,select:hover,.choices label:hover{background:var(--hover)}
+:focus-visible,.choices label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
 svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
-nav,nav a,header,button,.games,.filters,label,.meta,.state,.caption,.ongoing>summary{display:flex;align-items:center;gap:8px}
+nav,nav a,header,button,.filters,label,.meta,.state,.caption,.ongoing>summary{display:flex;align-items:center;gap:8px}
 nav{background:#242529;border-bottom:1px solid #333338;min-height:56px;padding:0 clamp(16px,2.5vw,32px);justify-content:space-between;font-size:14px}
 nav a{color:#dadadb;padding:10px;border-radius:8px;font-weight:550}
 nav a:hover{background:var(--hover);text-decoration:none}
@@ -25,11 +25,16 @@ header p{margin-top:4px}
 #copy{font-size:14px;color:var(--accent);min-height:40px;justify-content:center;min-width:110px}
 #share-link{width:100%;margin-bottom:14px}
 form{font-size:14px}
-.games,.filters,.meta{flex-wrap:wrap}
-.game,#all{position:relative;height:42px;font-weight:550;color:#dedfe6;justify-content:center}
-.game{padding-inline:8px 12px}
-.game input{opacity:0;width:1px;height:1px;position:absolute}
-.game:has(:checked),#all[aria-pressed=true]{color:#dce3ff;background:#333951;border-color:#778acd}
+.filters,.meta{flex-wrap:wrap}
+.choices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.choices+.choices{margin-top:10px}
+.choices>*{position:relative;min-height:42px;font-weight:550;color:#dedfe6;justify-content:center}
+.choices label,.choices button{padding:5px;overflow-wrap:anywhere}
+.choices input{opacity:0;width:1px;height:1px;position:absolute}
+.choices label:has(:checked),.choices [aria-pressed=true]{color:#dce3ff;background:#333951;border-color:#778acd}
+.event-type span{display:flex}
+.event-type .kind-other{color:#85dccd}
+.event-type svg{stroke-width:2}
 .icon{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:#404452;color:#d2dafe;font-weight:600}
 .game .icon{width:26px;height:26px;border-radius:6px}
 .common{background:#493c34;color:#ffce8a}
@@ -38,7 +43,9 @@ form{font-size:14px}
 select{padding:6px 9px;min-width:112px;max-width:180px;height:36px}
 .filters label{min-height:36px;margin-left:6px;gap:6px}
 .filters input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
-.filters a{margin-left:auto;padding:6px}
+.reset{color:var(--accent);justify-content:center;min-height:36px;padding:6px 12px}
+.filters .reset{margin-left:auto}
+.reset svg{width:16px;height:16px}
 #results{margin-top:25px}
 #results[aria-busy=true]{opacity:.65}
 summary{list-style:none}
@@ -85,10 +92,12 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
 .empty{text-align:center;padding:50px 12px;color:var(--muted);background:var(--surface);border-radius:12px}
 .empty svg{width:32px;height:32px;color:var(--accent)}
 .empty p{margin:10px 0}
-.empty a{display:inline-block;margin:6px}
+.empty a,.empty .reset{display:inline-block;margin:6px}
+.empty .reset{border-color:#535764}
 .timeline-note{padding:22px 12px 0;text-align:center}
 .timeline-note:last-child{padding-bottom:32px}
 [hidden]{display:none!important}
+@media(min-width:721px) and (max-width:999px){.prefix{display:none}}
 @media(max-width:850px){
   .day{grid-template-columns:140px 1fr}
   .event summary{gap:12px;padding:14px}
@@ -100,10 +109,14 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
   main{width:calc(100% - 32px);padding-top:22px}
   header{margin-bottom:18px}
   h1{font-size:26px}
-  .games{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .game,#all{padding:4px;font-size:13px;gap:5px}
+  .choices{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .choices label,.choices button{padding:4px;font-size:13px;gap:5px}
+  .types>*{min-height:36px}
   .game .icon{width:23px;height:23px}
-  .filters{display:grid;grid-template-columns:1fr 1fr 1.1fr;gap:6px}
+  .filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:10px}
+  .filters select{grid-column:span 3}
+  .filters label,.filters button{grid-column:span 2;justify-content:center}
+  .filters .reset{margin:0;font-size:13px;padding:5px 2px;gap:4px}
   select{padding-inline:4px;width:100%;min-width:0;max-width:none;font-size:13px}
   .filters label{margin:0;font-size:13px}
   #results,.caption{margin-top:14px}
@@ -132,4 +145,4 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
   .ongoing .when{max-width:90px;font-size:12px}
 }
 @media(max-width:520px){.prefix{display:none}}
-@media(max-width:360px){.game,#all{font-size:12px;gap:3px}.game .icon{width:20px;height:20px}}
+@media(max-width:360px){.choices label,.choices button,.filters label,.filters .reset{font-size:12px;gap:3px}.game .icon{width:20px;height:20px}}

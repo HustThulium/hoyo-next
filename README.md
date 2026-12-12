@@ -1,6 +1,6 @@
 # HoYo Next
 
-米游日程管理工具 · v1.0.0 · [MIT License](LICENSE)
+米游日程管理工具 · v1.0.1 · [MIT License](LICENSE)
 
 [米游日程](https://www.mihomo.com/hoyo_next/) · [API 文档](https://www.mihomo.com/hoyo_next/docs/) · [发布说明](docs/announcement.md) · [第三方资源说明](THIRD_PARTY_NOTICES.md)
 
@@ -8,9 +8,9 @@
 
 ## 查看日程
 
-[米游日程](http://127.0.0.1:18741/hoyo_next/) 无需登录。按北京时间展示今天起 6 周内的事件，进行中的区间单独折叠展示。点击条目可查看起止时间和公告。游戏支持多选，通用事件可单独关闭。点击“分享日程”复制当前筛选链接。带参数的链接优先，不覆盖接收者已有偏好。
+[米游日程](http://127.0.0.1:18741/hoyo_next/) 无需登录。按北京时间展示今天起 6 周内的事件，进行中的区间单独折叠展示。点击条目可查看起止时间和公告。游戏和事件类型均支持多选，通用事件可单独关闭。点击“分享日程”复制当前筛选链接。带参数的链接优先，不覆盖接收者已有偏好。
 
-例如 [未来两周的已确认版更](http://127.0.0.1:18741/hoyo_next/?type=update&days=14&official=1&shared=0)。可重复传入 `game`（游戏 ID），`type` 使用类型标识，`tag` 使用标签 ID。`days` 可取 7、14、42、84、all。无 JavaScript 时仍可通过表单筛选和展开详情。
+例如 [未来两周的已确认版更](http://127.0.0.1:18741/hoyo_next/?type=update&days=14&official=1&shared=0)。时间线可重复传入 `game`（游戏 ID）和 `type`（类型标识），例如 `?type=update&type=pool` 可同时查看版更与卡池，`tag` 使用标签 ID。`days` 可取 7、14、42、84、all。无 JavaScript 时仍可通过表单筛选和展开详情。
 
 标签列表只包含所选游戏进行中和未来的公开日程所用标签。开启通用事件时也计入通用标签。切换游戏后，若已选标签不再适用，筛选自动回到“全部标签”。
 
@@ -43,7 +43,7 @@ curl 'http://127.0.0.1:18741/hoyo_next/api/v1/events?type=update&days=14&source=
 | `events/{id}` | 公开事件详情，改期保留 ID，历史记录也可读取 |
 | `games`、`types`、`tags` | 游戏、类型、公开日程使用过的标签 |
 
-- 列表和最近事件都返回 `items`、分页前的 `total`、日期范围及时区。支持重复传入 `game` 多选，默认包含通用事件，可传 `shared=0` 排除。按类型标识 `type`、标签 ID `tag`、来源 `source=confirmed` 或 `predicted` 组合查询。兼容前台的 `official=1` 仅看确认。
+- 列表和最近事件都返回 `items`、分页前的 `total`、日期范围及时区。支持重复传入 `game` 多选，默认包含通用事件，可传 `shared=0` 排除。按类型标识 `type`、标签 ID `tag`、来源 `source=confirmed` 或 `predicted` 组合查询。兼容前台的 `official=1` 仅看已确认。
 - `days` 支持 1 至 366 天。列表显式传入 `start` 或 `end`（YYYY-MM-DD）时按自然日查询历史及未来，包含首尾和跨入区间的卡池。省略起始日默认为今天，省略截止日默认查询 42 天。最多 366 天，`days` 与 `end` 不能并用。
 - 日期及时刻按北京时间解释。时刻为 null 时保留日期精度。通用事件的 `game` 为 null。`ongoing` 表示请求时正在进行，`end_pending` 表示结束日期仍待推算。未发布、已取消、回收站事件和管理备注不公开。
 - 支持跨域 GET。保存 `ETag` 并在下一次请求带上 `If-None-Match`，304 表示可复用原结果。每次均校验当前数据，改期、撤回和时间变化无需等待缓存过期。错误信息见 `detail`，不存在或不可见返回 404，参数错误返回 422。
