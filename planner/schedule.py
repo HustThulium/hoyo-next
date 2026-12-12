@@ -60,6 +60,13 @@ def set_tags(event, names):
     event.tags.set([Tag.objects.get_or_create(name=name)[0] for name in names])
 
 
+def apply_announcement_lock(event, was_official):
+    # Re-saving an announced event must respect any subsequent manual unlock.
+    if event.official and not was_official:
+        event.locked = True
+        event.end_locked = bool(event.end_day)
+
+
 def create_events(game, data):
     previous = None
     count, interval = data["count"], data["interval"]
@@ -71,11 +78,9 @@ def create_events(game, data):
         event.day = plus(event.day, shift)
         if event.end_day:
             event.end_day = plus(event.end_day, shift)
-        if event.official:
-            event.locked = True
-            if event.end_mode == End.START:
-                event.end_day = plus(event.day, event.end_offset)
-            event.end_locked = bool(event.end_day)
+        if event.official and event.end_mode == End.START:
+            event.end_day = plus(event.day, event.end_offset)
+        apply_announcement_lock(event, False)
         event.save()
         set_tags(event, data["tags"])
         previous = event
@@ -94,9 +99,7 @@ def edit(event, data):
     old_version = event.version
     for key, val in fields(data).items():
         setattr(event, key, val)
-    if event.official and not was_official:
-        event.locked = True
-        event.end_locked = bool(event.end_day)
+    apply_announcement_lock(event, was_official)
     if event.version:
         event.version = data["version"]
         if old_version != event.version:

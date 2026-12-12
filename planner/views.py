@@ -11,14 +11,15 @@ from django.contrib.auth.forms import UserCreationForm
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
 
 from . import schedule
 from .forms import EventForm, GenerateForm, ReleasesForm
-from .models import Event, Game, Rule, Tag
+from .models import End, Event, Game, Rule, Tag
 
 
 def needs_setup():
@@ -58,6 +59,28 @@ def context(request, event=None):
     return {"games": games, "game": game}
 
 
+def board_groups(events, following):
+    # A later release references the preceding one for dates, but owns its own group.
+    series = {e.series: e.pk for e in events if e.series and not e.source_id}
+    groups = {}
+    for e in events:
+        if e.rule_id:
+            key = e.source_id
+            if e.end_mode == End.NEXT:
+                e.next_release = following.get(key)
+        elif e.series:
+            key = series.get(e.series, e.pk)
+        else:
+            key = e.pk
+        groups.setdefault(key, []).append(e)
+    result = []
+    for e in events:
+        if e.pk in groups:
+            rows = [e] + [child for child in groups[e.pk] if child.pk != e.pk]
+            result.append({"head": e, "rows": rows, "count": len(rows)-1})
+    return result
+
+
 @staff
 def board(request):
     ctx = context(request)
@@ -68,7 +91,49 @@ def board(request):
     for e in ctx["versions"]:
         e.duration = following[e.pk].offset if e.pk in following else None
     ctx["events"] = events
+    ctx["groups"] = board_groups(events, following)
     return render(request, "planner/board.html", ctx)
+
+
+@staff
+@require_POST
+@transaction.atomic
+def status(request, game_id):
+    """Apply only explicit boolean values. Validate every row before changing any."""
+    invalid = JsonResponse({"error": "请选择事件并指定要设置的状态。"}, status=400)
+    try:
+        body = json.loads(request.body)
+    except (ValueError, UnicodeError):
+        return invalid
+    if not isinstance(body, dict) or body.keys() != {"revisions", "changes"}:
+        return invalid
+    revisions, changes = body["revisions"], body["changes"]
+    if (not isinstance(changes, dict) or not changes or changes.keys() - {"official", "published"}
+            or any(type(v) is not bool for v in changes.values())
+            or not isinstance(revisions, dict) or not revisions
+            or any(not k.isascii() or not k.isdecimal() or len(k) > 18 for k in revisions)):
+        return invalid
+    events = list(Event.objects.filter(game_id=game_id, cancelled=False, pk__in=revisions.keys()))
+    if len(events) != len(revisions) or any(
+        e.updated_at.isoformat() != revisions.get(str(e.pk)) for e in events
+    ):
+        return JsonResponse({"error": "所选事件已变化或不可编辑。本次未保存，请刷新列表。"}, status=409)
+
+    results = []
+    for e in events:
+        was_official = e.official
+        changed = any(getattr(e, field) != value for field, value in changes.items())
+        if changed:
+            for field, value in changes.items():
+                setattr(e, field, value)
+            schedule.apply_announcement_lock(e, was_official)
+            e.save(update_fields=["official", "published", "locked", "end_locked", "updated_at"])
+        results.append({
+            "id": e.pk, "revision": e.updated_at.isoformat(), "changed": changed,
+            "official": e.official, "published": e.published, "announcementChanged": e.official != was_official,
+            "locked": e.locked, "endLocked": e.end_locked,
+        })
+    return JsonResponse({"events": results})
 
 
 def snapshot(game):

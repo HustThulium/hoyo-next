@@ -242,3 +242,77 @@ class PlannerTests(TestCase):
         with patch.dict("os.environ", {"HOYO_SETUP": "1"}):
             response = self.client.get(reverse("setup"))
             self.assertRedirects(response, self.board, fetch_redirect_response=False)
+
+    def status(self, events, **changes):
+        return self.client.post(reverse("status", args=[self.game.pk]), {
+            "revisions": {str(e.pk): e.updated_at.isoformat() for e in events},
+            "changes": changes,
+        }, content_type="application/json")
+
+    def test_board_groups_by_release_not_calendar_or_release_chain(self):
+        a, b, c = self.versions()
+        schedule.generate([a, b], self.game.rule_set.all())
+        groups = self.client.get(self.board).context["groups"]
+        self.assertEqual([g["head"] for g in groups], [a,b,c])
+        self.assertEqual([g["count"] for g in groups], [4,4,0])
+        for group in groups[:2]:
+            head, *linked = group["rows"]
+            self.assertEqual(head, group["head"])
+            self.assertTrue(all(e.source_id == head.pk for e in linked))
+            self.assertLess(linked[0].day, head.day)
+            self.assertEqual(linked[-1].next_release.source_id, head.pk)
+
+    def test_series_group_and_independent_event(self):
+        self.save(self.new, dict(self.new_data, count=3))
+        self.save(self.new, self.new_data)
+        groups = self.client.get(self.board).context["groups"]
+        self.assertEqual([g["count"] for g in groups], [2, 0])
+        self.assertEqual([e.position for e in groups[0]["rows"]], [0,1,2])
+
+    def test_status_does_not_adjust_dates_or_relock(self):
+        a, b, c = self.versions()
+        schedule.generate([a], [self.game.rule_set.get(name="下半卡池")])
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule__isnull=False)
+        b.refresh_from_db()
+        dates = (pool.day, pool.end_day)
+        response = self.status([pool, b], official=True, published=True)
+        self.assertEqual(response.status_code, 200)
+        pool.refresh_from_db()
+        self.assertTrue(pool.official and pool.published and pool.locked and pool.end_locked)
+        self.assertEqual((pool.day, pool.end_day), dates)
+        self.assertFalse(Event.objects.get(pk=a.pk).official)
+        self.edit(pool, locked="", end_locked="")
+        pool.refresh_from_db()
+        self.assertEqual(self.status([pool], official=True, published=False).status_code, 200)
+        pool.refresh_from_db()
+        self.assertFalse(pool.locked or pool.end_locked or pool.published)
+        self.assertTrue(pool.official)
+        b.refresh_from_db()
+        self.status([b], official=False)
+        b.refresh_from_db()
+        self.assertTrue(b.locked and b.published)
+        self.assertFalse(b.official)
+
+    def test_status_rejects_stale_partial_and_cross_game_batches(self):
+        a, b, c = self.versions()
+        self.status([b], published=True)
+        self.assertEqual(self.status([a,b], official=True).status_code, 409)
+        b.refresh_from_db()
+        b.cancelled = True
+        b.save()
+        self.assertEqual(self.status([a,b], official=True).status_code, 409)
+        other = Game.objects.last()
+        schedule.releases(other, None, [("1.0", BASE)], None)
+        self.assertEqual(self.status([a, other.event_set.get()], published=True).status_code, 409)
+        a.refresh_from_db()
+        self.assertFalse(a.official or a.published or a.locked)
+
+    def test_status_requires_staff_post_and_boolean_fields(self):
+        a, b, c = self.versions()
+        self.assertEqual(self.client.get(reverse("status", args=[self.game.pk])).status_code, 405)
+        for changes in ({"locked":True}, {"published":"false"}, {}):
+            self.assertEqual(self.status([a], **changes).status_code, 400)
+        self.client.logout()
+        self.assertEqual(self.status([a], official=True).status_code, 302)
+        self.assertFalse(Event.objects.get(pk=a.pk).official)

@@ -8,6 +8,7 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="board")),
     path("hoyo_next/", RedirectView.as_view(pattern_name="board")),
     path("hoyo_next/admin/", views.board, name="board"),
+    path("hoyo_next/admin/status/<int:game_id>/", views.status, name="status"),
     path("hoyo_next/admin/plan/<str:action>/", views.work, name="work"),
     path("hoyo_next/admin/event/<int:pk>/", views.work, {"action": "edit"}, name="edit"),
     path("hoyo_next/admin/event/<int:pk>/cancel/", views.work, {"action": "cancel"}, name="cancel"),
