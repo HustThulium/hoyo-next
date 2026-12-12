@@ -11,4 +11,4 @@ COPY branding branding
 COPY manage.py ./
 RUN HOYO_SECRET_KEY=build-only python manage.py collectstatic --noinput && chown 10001 /data
 USER 10001:10001
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:8000 --workers 2 config.wsgi"]
+CMD ["sh", "-c", "set -e; python manage.py migrate --noinput; python manage.py autobackup & exec gunicorn --bind 0.0.0.0:8000 --workers 2 config.wsgi"]

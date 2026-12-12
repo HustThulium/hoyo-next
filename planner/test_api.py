@@ -16,6 +16,7 @@ API = ROOT + "api/v1/"
 LIST = API + "events"
 
 
+@override_settings(STATS_FILE=None)
 class PublicApiTests(TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

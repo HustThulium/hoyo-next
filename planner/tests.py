@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from . import schedule
@@ -15,6 +15,7 @@ from .views import expiration_time, snapshot
 BASE = date(2036, 12, 16)
 
 
+@override_settings(STATS_FILE=None)
 class PlannerTests(TestCase):
     def setUp(self):
         self.game = Game.objects.first()

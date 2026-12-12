@@ -9,6 +9,7 @@ from .models import End, Event, Game, Kind, Tag
 from .schedule import move_to_bin
 
 
+@override_settings(STATS_FILE=None)
 class TimelineTests(TestCase):
     now = datetime(2030, 12, 31, 12, 15, tzinfo=ZoneInfo("Asia/Shanghai"))
 

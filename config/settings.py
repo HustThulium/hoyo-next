@@ -22,6 +22,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "planner.metrics.RequestCounts",
     "planner.api_http.PublicAPI",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -62,4 +63,14 @@ API_RATE_LIMIT = int(os.getenv("HOYO_API_RATE_LIMIT", "60"))
 if not 1 <= API_RATE_LIMIT <= 2**31 - 1:
     raise ValueError("HOYO_API_RATE_LIMIT 必须是正整数且不超过 2147483647")
 API_RATE_FILE = DATA / "api-rate.sqlite3"
+STATS_FILE = DATA / "stats.sqlite3"
+BACKUP_HOUR = int(os.getenv("HOYO_BACKUP_HOUR", "4"))
+if not 0 <= BACKUP_HOUR <= 23:
+    raise ValueError("HOYO_BACKUP_HOUR 必须为 0 至 23")
+LOGGING = {
+    "version": 1, "disable_existing_loggers": False,
+    "formatters": {"ops": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"ops": {"class": "logging.StreamHandler", "formatter": "ops"}},
+    "loggers": {"hoyo": {"handlers": ["ops"], "level": "INFO", "propagate": False}},
+}
 API_TRUSTED_PROXIES = {ip.strip() for ip in os.getenv("HOYO_API_TRUSTED_PROXIES", "").split(",") if ip.strip()}

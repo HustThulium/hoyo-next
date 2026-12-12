@@ -1,0 +1,54 @@
+# HoYo Next 运行维护
+
+以下命令在项目目录执行，使用 Docker Compose v2 和 POSIX Shell。默认应用容器为 `app`，仅监听回环地址。运行目录和数据卷均按私有资料保管。
+
+## 日常检查
+
+```sh
+docker compose ps app
+docker compose exec -T app python manage.py check
+docker compose exec -T app python manage.py migrate --check
+docker compose exec -T app df -h /data
+docker compose logs --since 24h app | grep -E 'snapshot_|counter_failed|report_unavailable'
+```
+
+工作台「访问统计」底部显示最近一次完成校验的自动备份时间。请求日志记录接口名、状态码和耗时，`counter_failed` 表示单次计数失败，`report_unavailable` 表示汇总不可读。检查数据卷空间、权限及锁等待。Compose 的应用日志按每个文件 10 MiB、最多 3 个文件轮转。排障时请勿公开完整日志、快照或环境配置。
+
+## 快照
+
+- 排期库为 `/data/planner.sqlite3`，其中含用户、日程、标签、回收站和修改历史。统计库 `/data/stats.sqlite3` 首次计数时生成。限流库是临时状态，不纳入快照。
+- 默认容器入口在完成迁移后同时启动 Web 服务及 `autobackup`。每天北京时间 04:00 起检查当日快照，错过整点后当天启动可以补做。同日已有完整快照则跳过。任务异常记录 `snapshot_failed`，5 分钟后重试。跨日无法补回停机期间的历史状态。可在环境中设置 `HOYO_BACKUP_HOUR` 为 0 至 23。单独运行 Django 开发服务时需另行启动该管理命令。
+- 在线逐库复制，先校验必要表、完整性和外键，再记录 SHA-256 并在同一文件系统内改名。两个数据库的快照时点可能略有差异。自动目录名为 `auto-YYYYMMDD`，手动目录名以 `manual-` 开头。手动备份不占用当天自动备份。保留至少 64 MiB 额外空间，空间不足时备份失败。
+- 快照保留在同一卷中，不提供磁盘损坏保护。定期导出至独立存储，检查磁盘空间及恢复可用性。程序不自动清理历史快照。图标、站点配置及部署密钥应另行安全保管。
+
+手动备份及导出到预先准备好的私有目录，实际目录替换下例的 `/secure/export`。
+
+```sh
+snapshot=$(docker compose exec -T app python manage.py backup) || exit 1
+docker compose cp "app:$snapshot" /secure/export/
+```
+
+## 隔离恢复演练
+
+将下例路径替换为卷内的完整快照目录，或迁移 0005 的 v0.4.0 单文件备份。命令只在一次性容器的临时目录创建副本。新格式须保留整个目录和清单。若源文件被改动、文件缺失或目标已存在，恢复命令会拒绝继续。
+
+```sh
+docker compose run --rm --no-deps -T -e HOYO_DATA=/tmp app sh -ec '
+  python manage.py restore_copy /data/backups/auto-YYYYMMDD /tmp/rehearsal
+  export HOYO_DATA=/tmp/rehearsal
+  python manage.py migrate --noinput
+  python manage.py check
+  python manage.py migrate --check
+  python manage.py shell -c "from planner.models import Event, ChangeBatch; print(Event.objects.count(), ChangeBatch.objects.count())"
+'
+```
+
+核对快照时间、日程数量、关联日期及历史，统计库存在时还应核对请求量。恢复后先在独立环境测试登录、时间线、API、后台和再次备份，再考虑正式切换。不要将演练用的临时目录当作持久数据卷。
+
+## 升级与回退
+
+1. 记录原提交、镜像和迁移状态，给当前运行镜像保留独立标签。运行手动备份，导出快照。若当前仍为 v0.4.0，备份命令输出单个排期库文件路径。
+2. 在目标提交构建镜像，执行 `docker compose build app` 和 `docker compose run --rm --no-deps -T app python manage.py test --noinput`。在快照副本演练迁移，验证排期、历史与统计。不在运行中的原库试验逆向迁移。
+3. 获得重启授权后，确认没有并发编辑，再次备份。用 `docker compose up -d --no-deps --no-build app` 仅更新目标应用。复查容器状态、迁移、日志、日程页、管理员登录、文档、API 和访问统计。
+4. 如需回退，先保留当前镜像、数据和升级后新增的修改。v0.4.0 与 v0.5.0 共用迁移 0005，旧版本忽略独立统计库。可在独立目录检出原提交并以不同 Compose 项目名、独立卷和未占用端口验证。恢复到持久卷时，可在该卷下指定一个尚不存在的目录给 `restore_copy`，再把该实例的 `HOYO_DATA` 指向恢复后的目录。确认容器用户 UID 10001 可读写。
+5. 确认数据兼容且获准重启后，再切回原版本镜像。若数据结构不兼容，先核对并补齐快照之后的修改，再切换到已验证的新卷。保留原卷及快照，禁止用旧镜像直接打开不兼容的数据。

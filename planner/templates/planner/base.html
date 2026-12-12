@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ heading|default:"排期工作台" }} · HoYo Next</title>
   <link rel="stylesheet" href="{% static 'planner/ui.css' %}?v=7">
+  {% block extra_head %}{% endblock %}
   <script defer src="{% static 'planner/ui.js' %}?v=2"></script>
 </head>
 <body>
 <header><nav>
   <a href="{% url 'board' %}" class="brand">HOYO <b>NEXT</b></a>
-  <span class="badge">v0.4.0 · 排期管理</span>
+  <span class="badge">v0.5.0 · 排期管理</span>
   {% if user.is_staff %}
   <a class="push" href="{% url 'timeline' %}" target="_blank" rel="noopener">查看日程 ↗</a>
+  <a href="{% url 'stats' %}">访问统计</a>
   <a href="{% url 'admin:app_list' 'planner' %}">基础配置</a>
   <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button class="quiet">退出</button></form>
   {% endif %}

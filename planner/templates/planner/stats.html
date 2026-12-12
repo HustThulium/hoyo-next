@@ -1,0 +1,71 @@
+{% extends "planner/base.html" %}
+{% load static %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'planner/stats.css' %}?v=1">
+<script defer src="{% static 'planner/stats.js' %}?v=1"></script>
+{% endblock %}
+{% block content %}
+<div class="row"><a href="{% url 'board' %}">‹ 排期工作台</a></div>
+<div class="row stats-header">
+  <h1>访问统计</h1>
+  <div class="row push" aria-label="统计区间">
+    {% for days in ranges %}<a href="?days={{ days }}" class="button{% if days == span %} selected{% endif %}" {% if days == span %}aria-current="page"{% endif %}>近 {{ days }} 天</a>{% endfor %}
+  </div>
+</div>
+{% if unavailable %}
+<section class="box"><h2>统计数据暂时无法读取</h2><p>请检查统计库及容器日志。日程查询和排期管理仍可使用。</p></section>
+{% else %}
+<small>{{ first|date:"Y-m-d" }} 至 {{ today|date:"Y-m-d" }} · 北京时间，含今天</small>
+<div class="totals">
+  <div class="box"><small><i class="page-dot"></i>日程页请求</small><b>{{ pages }}</b></div>
+  <div class="box"><small><i class="api-dot"></i>API 调用</small><b>{{ api }}</b></div>
+  <div class="box"><small>错误响应</small><b {% if errors %}class="error-count"{% endif %}>{{ errors }}</b></div>
+  <div class="box"><small>其中被限流</small><b>{{ limited }}</b></div>
+</div>
+<section class="box traffic">
+  <div class="row"><h2>每日请求量</h2><div class="row push sub"><span><i class="page-dot"></i>日程页</span><span><i class="api-dot"></i>API</span></div></div>
+  {% if total %}
+  <div class="graph-wrap">
+    <div class="scale"><span>{{ peak }}</span><span>0</span></div>
+    <div class="bars" aria-label="每日请求量，选择日期查看明细">
+    {% for row in trend %}
+      <button type="button" data-day="{{ row.date }}" data-page="{{ row.page }}" data-api="{{ row.api }}" data-errors="{{ row.errors }}"
+        aria-label="{{ row.date }} 日程页 {{ row.page }}，API {{ row.api }}，错误 {{ row.errors }}" aria-pressed="{% if forloop.last %}true{% else %}false{% endif %}">
+        <span {% if row.page %}style="height:{{ row.p_height }}%"{% endif %}></span>
+        <span {% if row.api %}style="height:{{ row.a_height }}%"{% endif %}></span>
+      </button>
+    {% endfor %}
+    </div>
+    <div class="axis{% if span == 7 %} week{% endif %}">{% for row in trend %}{% if forloop.first or forloop.last or span == 7 or forloop.counter == 15 and span == 30 or forloop.counter == 45 and span == 90 %}<span>{{ row.date|slice:"5:" }}</span>{% endif %}{% endfor %}</div>
+  </div>
+  <div class="row readout" aria-live="polite">
+    {% with last=trend|last %}<div class="row day-pick"><button type="button" id="prev-day" aria-label="前一天">‹</button><strong id="day">{{ last.date }}</strong><button type="button" id="next-day" disabled aria-label="后一天">›</button></div>
+    <span>日程页 <b id="page">{{ last.page }}</b></span><span>API <b id="api">{{ last.api }}</b></span>
+    <span>错误 <b id="errors">{{ last.errors }}</b></span>{% endwith %}
+  </div>
+  {% else %}<p class="no-data">所选时段暂无请求。首次访问日程页或调用 API 后开始计数。</p>{% endif %}
+</section>
+<section class="box routes">
+  <h2>请求明细</h2>
+  <table>
+    <thead><tr><th>页面 / 接口</th><th>请求</th><th>304</th><th>错误</th></tr></thead>
+    <tbody>{% for row in endpoints %}
+      <tr><td>{{ row.label }}{% if row.name != 'timeline' and row.name != 'other' %}<code>{{ row.name }}</code>{% endif %}</td>
+      <td>{{ row.total }}</td><td>{{ row.cached }}</td><td {% if row.errors %}class="error-count"{% endif %}>{{ row.errors }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% if codes %}<div class="row codes"><small>HTTP 状态码</small>{% for code,n in codes %}<span {% if code >= 400 %}class="error-count"{% endif %}>{{ code }} <b>{{ n }} 次</b></span>{% endfor %}</div>{% endif %}
+</section>
+<details class="count-note"><summary>统计口径</summary>
+<p>按请求次数统计，同一人多次访问会重复计数。刷新、筛选、时间线自动更新和机器人访问均可能增加请求量。日程页服务端渲染不会额外计为一次 API 调用。</p>
+<p>API 包含调试页实际发出的查询、304 条件请求和失败请求。错误为全部 4xx 和 5xx 响应，包含 429 限流。后台、文档、OpenAPI 描述文件、静态资源、健康检查、HEAD 和 OPTIONS 请求均不计入。启用统计前的日期无历史数据。</p></details>
+{% endif %}
+<section class="box backups">
+  <div class="row"><h2>自动备份</h2><small class="push">每天 {{ hour|stringformat:"02d" }}:00 · 北京时间</small></div>
+  {% if backup.time %}
+  <p>最近通过校验　{{ backup.time|date:"Y-m-d H:i" }}　{% if backup.stats %}日程库、统计库{% else %}日程库{% endif %}</p>
+  {% if backup.state == 'late' %}<small class="error-count">本期备份尚未完成，请检查容器日志。</small>{% endif %}
+  {% elif backup.state == 'unknown' %}<p class="error-count">无法读取备份状态，请检查快照目录。</p>
+  {% else %}<p>尚无已校验的自动备份。请在计划时间后检查运行状态。</p>{% endif %}
+</section>
+{% endblock %}

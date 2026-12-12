@@ -11,6 +11,12 @@ services:
       HOYO_HTTPS: ${HOYO_HTTPS:-0}
       HOYO_API_RATE_LIMIT: ${HOYO_API_RATE_LIMIT:-60}
       HOYO_API_TRUSTED_PROXIES: ${HOYO_API_TRUSTED_PROXIES:-}
+      HOYO_BACKUP_HOUR: ${HOYO_BACKUP_HOUR:-4}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:${HOYO_PORT:-18741}:8000"
     volumes:
