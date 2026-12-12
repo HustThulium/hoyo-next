@@ -5,7 +5,7 @@ from planner.snapshots import snapshot
 
 
 class Command(BaseCommand):
-    help = "Create and verify a private snapshot of the planner and available statistics."
+    help = "Back up the planner and, if enabled, available statistics."
 
     def handle(self, **options):
         self.stdout.write(str(snapshot(timezone.localtime())))

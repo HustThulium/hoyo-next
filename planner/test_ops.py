@@ -10,11 +10,11 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.utils import timezone
 
 from .metrics import RequestCounts, record, report
-from .snapshots import PLANNER, STATS, backup_status, manifest, snapshot
+from .snapshots import PLANNER, STATS, backup_status, manifest, set_stats_backup, snapshot, stats_backup_enabled
 
 ROOT = "/hoyo_next/"
 STATS_URL = ROOT + "admin/stats/"
@@ -144,7 +144,42 @@ class BackupTests(IsolatedOps):
         self.assertEqual(backup_status(self.now + timedelta(days=1))["state"], "late")
         self.assertFalse(backup_status(self.now)["stats"])
 
+    def test_stats_backup_switch(self):
+        record(self.today, "events", 200, 3)
+        self.client.force_login(get_user_model().objects.create_superuser("tester"))
+        self.assertContains(self.client.get(STATS_URL), 'aria-checked="false"')
+        first = snapshot(self.now, automatic=True)
+        self.assertEqual(set(manifest(first)["files"]), {PLANNER})
+        self.assertFalse((first / STATS).exists())
+        self.assertEqual(set(manifest(snapshot(self.now))["files"]), {PLANNER})
+        result = self.client.post(STATS_URL + "?days=30", {"backup_stats": "1"})
+        self.assertEqual(result.url, STATS_URL + "?days=30#backup")
+        self.assertContains(self.client.get(STATS_URL), 'aria-checked="true"')
+        self.assertIsNone(snapshot(self.now, automatic=True))
+        second = snapshot(self.now + timedelta(days=1), automatic=True)
+        self.assertIn(STATS, manifest(second)["files"])
+        self.client.post(STATS_URL, {"backup_stats": "0"})
+        self.assertFalse(stats_backup_enabled())
+        record(self.today, "events", 200)
+        self.assertEqual(report(self.today, 7)["api"], 4)
+        self.assertNotIn(STATS, manifest(snapshot(self.now + timedelta(days=2)))["files"])
+        self.assertIn(STATS, manifest(second)["files"])
+
+    def test_setting_requires_staff_and_csrf(self):
+        data = {"backup_stats": "1"}
+        self.assertEqual(self.client.post(STATS_URL, data).status_code, 302)
+        self.client.force_login(get_user_model().objects.create_user("viewer"))
+        self.assertEqual(self.client.post(STATS_URL, data).status_code, 302)
+        admin = get_user_model().objects.create_superuser("tester")
+        guarded = Client(enforce_csrf_checks=True)
+        guarded.force_login(admin)
+        self.assertEqual(guarded.post(STATS_URL, data).status_code, 403)
+        self.client.force_login(admin)
+        self.assertEqual(self.client.post(STATS_URL, {"backup_stats": "invalid"}).status_code, 400)
+        self.assertFalse(stats_backup_enabled())
+
     def test_restore_snapshot_and_refuse_overwrite(self):
+        set_stats_backup(True)
         record(self.today, "events", 200, 3)
         out = StringIO()
         call_command("backup", stdout=out)
@@ -167,6 +202,7 @@ class BackupTests(IsolatedOps):
         self.assertEqual(set(manifest(restore)["files"]), {PLANNER})
 
     def test_reject_missing_or_changed_file(self):
+        set_stats_backup(True)
         record(self.today, "timeline", 200)
         target = snapshot(self.now, automatic=True)
         (target / STATS).rename(target / "changed")
@@ -186,6 +222,7 @@ class BackupTests(IsolatedOps):
         self.assertFalse(list((self.data / "backups").iterdir()))
 
     def test_broken_source_not_published(self):
+        set_stats_backup(True)
         self.stats.write_bytes(b"broken")
         with self.assertRaises(sqlite3.DatabaseError):
             snapshot(self.now, automatic=True)

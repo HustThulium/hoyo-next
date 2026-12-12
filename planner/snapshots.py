@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import file_digest
 import json
+import logging
 from pathlib import Path
 import shutil
 import sqlite3
@@ -68,6 +69,21 @@ def copy_databases(planner, stats, target):
     return target
 
 
+def stats_backup_enabled():
+    try:
+        return (settings.DATA / "backup-stats").read_bytes() == b"1"
+    except FileNotFoundError:
+        return False
+
+
+def set_stats_backup(enabled):
+    # Atomic replacement makes the setting immediately visible to the scheduler.
+    with TemporaryDirectory(dir=settings.DATA) as tmp:
+        flag = Path(tmp) / "backup-stats"
+        flag.write_bytes(b"1" if enabled else b"0")
+        flag.replace(settings.DATA / "backup-stats")
+
+
 def snapshot(now, automatic=False):
     folder = settings.DATA / "backups"
     folder.mkdir(mode=0o700, exist_ok=True)
@@ -76,7 +92,12 @@ def snapshot(now, automatic=False):
     if automatic and target.is_dir():
         manifest(target)
         return None
-    return copy_databases(settings.DATA / PLANNER, settings.STATS_FILE, target)
+    try:
+        stats = settings.STATS_FILE if stats_backup_enabled() else None
+    except OSError:
+        logging.getLogger("hoyo.backup").warning("stats_setting_unreadable planner_only")
+        stats = None
+    return copy_databases(settings.DATA / PLANNER, stats, target)
 
 
 def due_day(now):

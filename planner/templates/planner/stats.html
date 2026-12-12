@@ -1,7 +1,7 @@
 {% extends "planner/base.html" %}
 {% load static %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'planner/stats.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'planner/stats.css' %}?v=2">
 <script defer src="{% static 'planner/stats.js' %}?v=1"></script>
 {% endblock %}
 {% block content %}
@@ -60,12 +60,25 @@
 <p>按请求次数统计，同一人多次访问会重复计数。刷新、筛选、时间线自动更新和机器人访问均可能增加请求量。日程页服务端渲染不会额外计为一次 API 调用。</p>
 <p>API 包含调试页实际发出的查询、304 条件请求和失败请求。错误为全部 4xx 和 5xx 响应，包含 429 限流。后台、文档、OpenAPI 描述文件、静态资源、健康检查、HEAD 和 OPTIONS 请求均不计入。启用统计前的日期无历史数据。</p></details>
 {% endif %}
-<section class="box backups">
+<section class="box backups" id="backup">
   <div class="row"><h2>自动备份</h2><small class="push">每天 {{ hour|stringformat:"02d" }}:00 · 北京时间</small></div>
   {% if backup.time %}
   <p>最近通过校验　{{ backup.time|date:"Y-m-d H:i" }}　{% if backup.stats %}日程库、统计库{% else %}日程库{% endif %}</p>
   {% if backup.state == 'late' %}<small class="error-count">本期备份尚未完成，请检查容器日志。</small>{% endif %}
   {% elif backup.state == 'unknown' %}<p class="error-count">无法读取备份状态，请检查快照目录。</p>
   {% else %}<p>尚无已校验的自动备份。请在计划时间后检查运行状态。</p>{% endif %}
+  {% if backup_setting_error %}
+  <p class="error-count">无法读取统计备份设置，请检查数据卷权限。</p>
+  {% else %}
+  <form method="post" class="backup-setting" action="?days={{ span }}#backup">
+    {% csrf_token %}
+    <button type="submit" role="switch" aria-checked="{{ backup_stats|yesno:'true,false' }}" aria-describedby="backup-note"
+            name="backup_stats" value="{{ backup_stats|yesno:'0,1' }}">
+      备份访问统计数据
+      <span aria-hidden="true">{{ backup_stats|yesno:"已开启,已关闭" }}</span>
+    </button>
+    <small id="backup-note">从下一次自动或手动备份起生效。关闭后仍正常统计访问量、备份日程，并保留已有快照。</small>
+  </form>
+  {% endif %}
 </section>
 {% endblock %}

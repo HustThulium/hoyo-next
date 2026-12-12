@@ -34,6 +34,13 @@
 .count-note{font-size:14px;margin:16px 0}
 .count-note summary{cursor:pointer;color:var(--accent)}
 .backups p{margin:6px 0 0}
+.backup-setting{border-top:1px solid var(--line);margin-top:16px;padding-top:10px}
+.backup-setting button{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;padding:9px 0}
+.backup-setting span{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}
+.backup-setting span:after{content:"";width:36px;height:20px;border-radius:12px;background:radial-gradient(circle at 10px,#eee 6px,transparent 7px),#555761}
+.backup-setting [aria-checked=true] span{color:var(--green)}
+.backup-setting [aria-checked=true] span:after{background:radial-gradient(circle at 26px,#24252a 6px,transparent 7px),var(--green)}
+.backup-setting button:hover{color:var(--accent)}
 @media(max-width:710px){
   nav .brand{width:100%}
   nav .push{margin-left:0}

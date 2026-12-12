@@ -7,11 +7,13 @@ import sqlite3
 from time import monotonic
 
 from django.conf import settings
-from django.shortcuts import render
+from django.contrib import messages
+from django.http import HttpResponseBadRequest
+from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods
 
-from .snapshots import backup_status
+from .snapshots import backup_status, set_stats_backup, stats_backup_enabled
 from .views import staff
 
 log = logging.getLogger("hoyo.requests")
@@ -114,13 +116,26 @@ def report(today, days):
 
 
 @staff
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def dashboard(request):
     span = request.GET.get("days", "7")
     days = int(span) if span in ("7", "30", "90") else 7
+    if request.method == "POST":
+        value = request.POST.get("backup_stats")
+        if value not in ("0", "1"):
+            return HttpResponseBadRequest("备份选项无效。")
+        try:
+            set_stats_backup(value == "1")
+        except OSError:
+            messages.error(request, "设置保存失败，请检查数据卷权限和剩余空间。")
+        return redirect(f"{request.path}?days={days}#backup")
     now = timezone.localtime()
     context = {"heading": "访问统计", "span": days, "ranges": (7, 30, 90),
                "backup": backup_status(now), "hour": settings.BACKUP_HOUR}
+    try:
+        context["backup_stats"] = stats_backup_enabled()
+    except OSError:
+        context["backup_setting_error"] = True
     try:
         context.update(report(now.date(), days))
     except (OSError, sqlite3.Error):
