@@ -211,7 +211,12 @@ class EventForm(forms.Form):
             self.fields["end_mode"].choices = End.choices[:2]
         if event and event.version:
             self.fields["kind"].disabled = True
+            self.fields["end_mode"].choices = [
+                ("auto", "自动跟随下一版本"), (End.MANUAL, "手动指定"), End.choices[1]]
+            if event.follows_release:
+                self.initial["end_mode"] = "auto"
             following = next_release(event)
+            self.following = following if following and not following.cancelled else None
             if following:
                 self.initial["duration"] = following.offset
             else:
@@ -228,6 +233,11 @@ class EventForm(forms.Form):
         if any(len(t) > 40 for t in d["tags"]):
             self.add_error("tags", "每个标签最多 40 字。")
         d["end_offset"] = d.get("end_offset") or 0
+        if self.event and self.event.version:
+            if d.get("end_mode") == "auto":
+                d.update(end_mode=End.MANUAL, end_day=None, end_clock=None, end_offset=0)
+            if d.get("end_mode") == End.MANUAL and not d.get("end_day"):
+                d.update(end_locked=False, end_clock=None)
         if d.get("end_mode") != End.MANUAL and not d.get("end_day"):
             d["end_locked"] = False
         return d

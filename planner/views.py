@@ -116,13 +116,12 @@ def board_groups(events, following):
     return result
 
 
-def expiration_time(event):
+def expiration_time(event, following=None):
     """A date with no clock stays current through the end of that local day."""
-    if event.end_day:
-        day, clock = event.end_day, event.end_clock
-    elif event.end_mode != End.MANUAL:
-        return None  # Waiting for the release that determines the closing time.
-    else:
+    day, clock = event.finish(following)
+    if not day:
+        if event.follows_release or event.end_mode != End.MANUAL:
+            return None
         day, clock = event.day, event.clock
     deadline = datetime.combine(day, clock or time.min, tzinfo=get_default_timezone())
     if clock is None:
@@ -193,11 +192,15 @@ def board(request):
     events = Event.objects.filter(game=ctx["game"]).select_related("kind", "source").prefetch_related(
         "tags").order_by("day", "clock", "pk")
     current = now()
-    for event in events:
-        event.expiry = expiration_time(event)
-        event.expired = event.expiry is not None and event.expiry <= current
     ctx["versions"] = [e for e in events if e.version]
     following = {e.source_id: e for e in ctx["versions"]}
+    for event in events:
+        successor = following.get(event.pk)
+        if event.follows_release and successor and not successor.cancelled:
+            event.next_release = successor
+        event.finish_day, event.finish_clock = event.finish(successor)
+        event.expiry = expiration_time(event, successor)
+        event.expired = event.expiry is not None and event.expiry <= current
     for e in ctx["versions"]:
         e.duration = following[e.pk].offset if e.pk in following else None
     if ctx["versions"]:
@@ -281,10 +284,10 @@ def format_date(day, clock):
     return str(day) + (clock.strftime(" %H:%M") if clock else "")
 
 
-def dates(event):
+def dates(event, following=None):
     start = format_date(event.day, event.clock)
-    if event.end_day or event.end_mode != "manual":
-        return start + " 至 " + format_date(event.end_day, event.end_clock)
+    if event.end_day or event.follows_release or event.end_mode != End.MANUAL:
+        return start + " 至 " + format_date(*event.finish(following))
     return start
 
 
@@ -343,13 +346,22 @@ def changeset(action, game, event, data):
     notices.extend(schedule.recalculate(game, old, unlocked, predecessor, shifted))
     changes = []
     current = snapshot(game)
+    old_next = {e.source_id: e for e in old.values() if e.version}
+    new_next = {e.source_id: e for e in current.values() if e.version}
     for key, previous in old.items():
         if key not in current:
-            changes.append({"event": previous, "old": dates(previous), "new": dates(previous),
+            original_dates = dates(previous, old_next.get(key))
+            changes.append({"event": previous, "old": original_dates, "new": original_dates,
                             "status": "移入回收站"})
     for key, new in current.items():
         previous = old.get(key)
         if previous and previous.updated_at == new.updated_at:
+            # Derived boundaries affect the preview but aren't database writes.
+            if new.follows_release:
+                before = previous.finish(old_next.get(key))
+                after = new.finish(new_next.get(key))
+                if before != after:
+                    notices.append(f"{new.title} · 结束联动：{format_date(*before)} → {format_date(*after)}")
             continue
         status = "新增" if not previous else "调整"
         if action == "restore" and not previous:
@@ -364,8 +376,8 @@ def changeset(action, game, event, data):
                 extra.append(f"标签 {old_tags or '无'} → {new_tags or '无'}")
             if previous.link != new.link:
                 extra.append(f"公告链接 {previous.link or '无'} → {new.link or '无'}")
-        changes.append({"event": new, "old": dates(previous) if previous else "",
-                        "new": dates(new), "status": status, "extra": extra})
+        changes.append({"event": new, "old": dates(previous, old_next.get(key)) if previous else "",
+                        "new": dates(new, new_next.get(key)), "status": status, "extra": extra})
     return changes, notices
 
 

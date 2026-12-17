@@ -4,7 +4,6 @@ import re
 from typing import Annotated, Literal
 
 from django.conf import settings
-from django.db.models import Q
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_safe
@@ -14,7 +13,8 @@ from ninja.openapi.docs import Swagger
 from ninja.renderers import JSONRenderer
 
 from .models import End, Game, Kind, Tag
-from .public import current_and_upcoming, game_scope, ongoing_at, ordered, public_link, published_events
+from .public import (current_and_upcoming, game_scope, ongoing_at, ordered, overlapping,
+                     public_link, published_events)
 
 
 class PublicJSON(JSONRenderer):
@@ -121,13 +121,13 @@ def serialize(e):
     return {
         "id": e.pk, "title": e.title, "game": e.game, "type": e.kind, "version": e.version or None,
         "start_date": e.day, "start_time": e.clock.strftime("%H:%M") if e.clock else None,
-        "end_date": e.end_day,
-        "end_time": e.end_clock.strftime("%H:%M") if e.end_day and e.end_clock else None,
-        "end_pending": e.end_day is None and e.end_mode != End.MANUAL,
+        "end_date": e.finish_day,
+        "end_time": e.finish_clock.strftime("%H:%M") if e.finish_day and e.finish_clock else None,
+        "end_pending": e.finish_day is None and (e.auto_end or e.end_mode != End.MANUAL),
         "timezone": settings.TIME_ZONE, "ongoing": e.ongoing,
         "characters": e.characters, "tags": list(e.tags.all()),
         "source": "confirmed" if e.official else "predicted", "link": public_link(e.link) or None,
-        "cancelled": e.cancelled, "updated_at": timezone.localtime(e.updated_at),
+        "cancelled": e.cancelled, "updated_at": timezone.localtime(max(e.updated_at, e.finish_updated or e.updated_at)),
     }
 
 
@@ -148,13 +148,12 @@ def event_page(request, params, *, nearest=False):
     if params.official and params.source == "predicted":
         raise HttpError(422, "仅看已确认与预测筛选不能同时使用。")
 
-    events = game_scope(published_events(), params.game, params.shared).filter(day__lte=end)
+    events = game_scope(published_events(), params.game, params.shared)
     if getattr(params, "start", None) or getattr(params, "end", None):
         # Calendar interval intersection, including pools opened before the window.
-        events = events.filter(Q(day__gte=start) | Q(end_day__gte=start) |
-                               (Q(end_day=None) & ~Q(end_mode=End.MANUAL)))
+        events = overlapping(events, start, end)
     else:
-        events = current_and_upcoming(events, now)
+        events = current_and_upcoming(events, now).filter(day__lte=end)
     if nearest:
         events = events.exclude(ongoing_at(now))
     if params.type is not None:

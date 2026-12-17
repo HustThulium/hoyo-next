@@ -22,7 +22,16 @@
   if (field('end_mode')) {
     const sync = () => {
       const manual = field('end_mode').value === 'manual';
-      document.querySelector('.f-end_offset').hidden = manual;
+      const automatic = field('end_mode').value === 'auto';
+      const hint = document.querySelector('#auto-finish');
+      if (hint) {
+        hint.hidden = !automatic;
+        for (const name of ['end_day', 'end_clock', 'end_locked']) {
+          document.querySelector('.f-' + name).hidden = automatic;
+          field(name).disabled = automatic;
+        }
+      }
+      document.querySelector('.f-end_offset').hidden = manual || automatic;
       field('end_day').readOnly = !manual && !field('end_locked').checked;
     };
     form.addEventListener('change',sync);

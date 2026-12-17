@@ -5,14 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>米游日程 · HoYo Next</title>
-  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=5">
-  <script defer src="{% static 'planner/timeline.js' %}?v=5"></script>
+  <link rel="stylesheet" href="{% static 'planner/timeline.css' %}?v=6">
+  <script defer src="{% static 'planner/timeline.js' %}?v=6"></script>
 </head>
 <body>
 <nav aria-label="站点导航">
   <a href="{{ site.home|default:'/' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10H14v-7h-4v7H3Z"/></svg>主页</a>
+  <button id="updates" type="button" aria-haspopup="dialog" aria-controls="changelog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>更新日志</button>
   <a href="{% url 'api_docs' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>API 文档</a>
 </nav>
+<dialog id="changelog" aria-labelledby="log-title">
+  <form method="dialog"><h2 id="log-title">更新日志</h2><button aria-label="关闭" autofocus>×</button></form>
+  <section><strong>v1.1.0</strong> <span>最新</span>
+    <ul>
+      <li>版更会显示在「进行中」，结束时间可随下一版更新自动调整。</li>
+      <li>时间筛选支持查看历史日程，也可以指定起止日期。配合「版更」即可回顾往期版本。</li>
+      <li>新增更新日志，有新内容时会显示红点。</li>
+    </ul>
+  </section>
+  <section><strong>v1.0.1</strong> <small>2026 年 12 月 13 日</small>
+    <p>支持多选事件类型和一键重置筛选。</p>
+  </section>
+  <section><strong>v1.0.0</strong> <small>2026 年 12 月 13 日</small>
+    <p>米游日程正式上线，支持筛选、分享日程和公开 API 查询。</p>
+  </section>
+</dialog>
 <main>
   <header>
     <div><h1 class="brand" aria-label="HoYo Next 米游日程">HOYO <b>NEXT</b></h1><p>{{ today|date:"Y 年 n 月 j 日" }}　周{{ today|date:"D"|last }} · 北京时间</p></div>
@@ -50,16 +67,20 @@
       <label><input name="shared" type="checkbox" value="1" {% if shared %}checked{% endif %}>通用事件</label>
       <button type="submit" id="apply">应用</button>
       <button type="submit" form="reset-filters" class="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></svg>重置筛选</button>
+      <div id="date-range">
+        <input type="date" name="start" aria-label="开始日期" value="{{ start|date:'Y-m-d' }}">至
+        <input type="date" name="end" aria-label="截止日期" value="{{ end|date:'Y-m-d' }}">
+      </div>
     </div>
   </form>
   <div id="results" data-refresh-after="{{ refresh_after }}">
     {% if active %}
     <details class="ongoing">
-      <summary><i></i>进行中 <span>{{ active|length }}</span><small>{% if active.0.end_day %}最近结束　{{ active.0.end_day|date:"n月j日" }} {{ active.0.end_clock|time:"H:i" }}{% endif %}</small><i class="arrow"></i></summary>
+      <summary><i></i>进行中 <span>{{ active|length }}</span><small>{% if active.0.finish_day %}最近结束　{{ active.0.finish_day|date:"n月j日" }} {{ active.0.finish_clock|time:"H:i" }}{% endif %}</small><i class="arrow"></i></summary>
       {% for e in active %}{% include "planner/record.html" with ongoing=True %}{% endfor %}
     </details>
     {% endif %}
-    <div class="caption"><h2>接下来</h2><span role="status">{{ count }} 条日程</span></div>
+    <div class="caption"><h2>{{ caption }}</h2><span role="status">{{ count }} 条日程</span></div>
     {% for day in days %}
     <section class="day">
       <h3><strong>{{ day.relative }}</strong><time datetime="{{ day.date|date:'Y-m-d' }}">{% if day.date.year != today.year %}{{ day.date.year }}年{% endif %}{{ day.date|date:"n月j日" }} · 周{{ day.date|date:"D"|last }}</time></h3>
@@ -68,7 +89,7 @@
     {% empty %}
       <div class="empty">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-12 5h6"/></svg>
-        <p>{% if filtered %}当前筛选下没有即将开始的日程{% else %}未来 6 周暂无新的日程{% endif %}</p>
+        <p role="status">{% if range_error %}{{ range_error }}{% elif past %}当前筛选下没有已结束的日程{% elif custom %}所选日期内没有其他日程{% elif filtered %}当前筛选下没有即将开始的日程{% else %}未来 6 周暂无新的日程{% endif %}</p>
         {% if filtered %}<button type="submit" form="reset-filters" class="reset">重置筛选</button>{% endif %}
         {% if span != 'all' %}<a id="future" href="?{{ future_query }}">查看全部未来</a>{% endif %}
       </div>

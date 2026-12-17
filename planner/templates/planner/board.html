@@ -119,7 +119,7 @@
         </div>
       </div>
       <div class="when{% if e.expired %} expired{% endif %}" data-expiry="{{ e.expiry|date:'U' }}">{{ e.day|date:"Y-m-d D" }}　{% if not game and not e.clock %}全天{% else %}{{ e.clock|time:"H:i" }}{% endif %}
-        {% if e.end_day %}<small>至 {{ e.end_day|date:"Y-m-d" }} {{ e.end_clock|time:"H:i" }}</small>{% elif e.end_mode != 'manual' %}<small>结束待定</small>{% endif %}
+        {% if e.finish_day %}<small>至 {{ e.finish_day|date:"Y-m-d" }} {{ e.finish_clock|time:"H:i" }}</small>{% elif e.follows_release or e.end_mode != 'manual' %}<small>结束待定</small>{% endif %}
         <small class="past-note">已过期</small>
       </div>
       <div class="flags">

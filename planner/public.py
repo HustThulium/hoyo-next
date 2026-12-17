@@ -2,7 +2,7 @@
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.db.models import F, Q
+from django.db.models import Case, F, FilteredRelation, Q, When
 from django.http import HttpResponseNotFound
 
 from .models import End, Event
@@ -23,18 +23,42 @@ class PrivateAdmin:
 
 
 def published_events():
-    return Event.objects.filter(published=True, cancelled=False)
+    # Join only the direct public successor, independent of the visitor's
+    # filters. Apply this scope *before* range, tag, count and paging queries.
+    automatic = ~Q(version="") & Q(end_mode=End.MANUAL, end_day=None)
+    return Event.objects.filter(published=True, cancelled=False).alias(
+        successor=FilteredRelation("children", condition=Q(
+            children__version__gt="", children__published=True,
+            children__cancelled=False, children__removal__isnull=True,
+            children__game_id=F("game_id"))),
+    ).annotate(
+        auto_end=automatic,
+        finish_day=Case(When(automatic, then=F("successor__day")), default=F("end_day")),
+        finish_clock=Case(When(automatic, then=F("successor__clock")), default=F("end_clock")),
+        finish_updated=Case(When(automatic, then=F("successor__updated_at"))),
+    )
+
+
+def pending_end():
+    return Q(finish_day=None) & (Q(auto_end=True) | ~Q(end_mode=End.MANUAL))
+
+
+def overlapping(events, start, end):
+    return events.filter(day__lte=end).filter(
+        Q(day__gte=start) | Q(finish_day__gte=start) | pending_end())
+
+
+def still_open(now):
+    future_end = Q(finish_day__gt=now.date()) | (
+        Q(finish_day=now.date()) & (Q(finish_clock=None) | Q(finish_clock__gt=now.time()))
+    )
+    return (Q(finish_day__isnull=False) & future_end) | pending_end()
 
 
 def current_and_upcoming(events, now):
     today, clock = now.date(), now.time()
-    # Intervals can overlap the start of the window. Date-only ends are inclusive.
-    open_end = Q(end_day__gt=today) | (
-        Q(end_day=today) & (Q(end_clock__isnull=True) | Q(end_clock__gt=clock))
-    )
-    waiting = Q(end_day=None) & ~Q(end_mode=End.MANUAL)
     upcoming = Q(day__gt=today) | (Q(day=today) & (Q(clock=None) | Q(clock__gte=clock)))
-    return events.filter(open_end | waiting | (Q(end_day=None) & upcoming))
+    return events.filter(still_open(now) | (Q(finish_day=None) & upcoming))
 
 
 def public_link(value):
@@ -56,11 +80,7 @@ def game_scope(events, selected, shared):
 
 def ongoing_at(now):
     started = Q(day__lt=now.date()) | Q(day=now.date(), clock__isnull=False, clock__lte=now.time())
-    interval = Q(end_day__isnull=False) | ~Q(end_mode=End.MANUAL)
-    running = Q(end_day__gt=now.date()) | Q(end_day=None) | (
-        Q(end_day=now.date()) & (Q(end_clock=None) | Q(end_clock__gt=now.time()))
-    )
-    return started & interval & running
+    return started & still_open(now)
 
 
 def ordered(events, now):

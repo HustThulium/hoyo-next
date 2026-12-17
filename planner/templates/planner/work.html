@@ -58,10 +58,14 @@
     {% for field in form %}<div class="f-{{ field.name }}">
     {% if field.field.widget.input_type == 'checkbox' %}<label class="check">{{ field }} {{ field.label }}</label>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
     {% if field.name == 'duration' %}<div class="row presets">{% for n in '567' %}<button type="button" data-weeks="{{ n }}">{{ n }} 周</button>{% endfor %}</div>{% endif %}
+    {% if field.name == 'end_mode' and event.version %}<small id="auto-finish">
+      {% if form.following %}跟随 {{ form.following.version }} · {{ form.following.day|date:"Y-m-d" }} {{ form.following.clock|time:"H:i" }}{% if not form.following.published %}（草稿，前台显示待定）{% endif %}{% else %}结束待定，续排后自动关联{% endif %}
+    </small>{% endif %}
     </div>{% endfor %}
   </div>
   <datalist id="tag-list">{% for t in tags %}<option value="{{ t.name }}"></option>{% endfor %}</datalist>
-  <p>首次标为已确认时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>
+  {% if event.version %}<p>手动结束日期留空时自动跟随下一版本。确认本版只锁定已知时间，自动结束仍会联动。要固定截止时间，请选择手动指定。</p>
+  {% else %}<p>首次标为已确认时默认锁定时间，保存后可单独解锁。结束依据为相对日期时，按偏移计算。没有结束时间可留空。</p>{% endif %}
 {% endif %}
 <div class="row">{% if not recycle %}<button type="submit" class="{% if action != 'extend' or not preview %}primary{% endif %}">{% if action == 'extend' and preview %}重新预览{% else %}预览变更{% endif %}</button>{% endif %}
 {% if action == 'restore' %}<a href="{% url 'recycle_bin' %}">返回回收站</a>{% else %}<a href="{% url 'board' %}?game={{ scope }}">返回</a>{% endif %}</div>

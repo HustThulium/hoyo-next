@@ -9,6 +9,33 @@
   const key = 'hoyo-next.timeline.v1';
   let pending, timer, refreshTimer, dueAt;
 
+  const updates = document.querySelector('#updates');
+  const dialog = document.querySelector('#changelog');
+  const latest = dialog.querySelector('strong').textContent;
+  const readKey = 'hoyo-next.changelog.read';
+  function showUnread(unread) {
+    updates.classList.toggle('unread', unread);
+    updates.setAttribute('aria-label', unread ? '更新日志，有新内容' : '更新日志');
+  }
+  if (dialog.showModal) {
+    updates.hidden = false;
+    try { showUnread(localStorage.getItem(readKey) !== latest); } catch {}
+    updates.onclick = () => {
+      dialog.showModal();
+      showUnread(false);
+      try { localStorage.setItem(readKey, latest); } catch {}
+    };
+    dialog.onclick = event => {
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right ||
+          event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+    };
+    window.addEventListener('storage', e => {
+      if (e.key === readKey) showUnread(e.newValue !== latest);
+    });
+  }
+
   // Only request a new timeline at a time boundary. A sleeping tab catches up on return.
   function scheduleRefresh(seconds) {
     clearTimeout(refreshTimer);
@@ -23,11 +50,16 @@
   // Always include a range. Even a link with all default options overrides saved preferences.
   function query() {
     const params = new URLSearchParams(new FormData(form));
+    if (params.get('days') !== 'custom') {
+      params.delete('start');
+      params.delete('end');
+    }
     if (!params.get('tag')) params.delete('tag');
     if (form.querySelector('[type=checkbox][name=shared]').checked) params.delete('shared');
     return '?' + params.toString();
   }
   function save() {
+    if (!['7', '14', '42', '84', 'all'].includes(form.elements.days.value)) return;
     try { localStorage.setItem(key, query()); } catch {}
   }
   function sync() {

@@ -112,6 +112,19 @@ class Event(models.Model):
     def __str__(self):
         return self.title
 
+    @property
+    def follows_release(self):
+        # Keep the stored fields empty. A calculated date must never turn into
+        # a fixed deadline on confirmation, editing, restore or batch undo.
+        return bool(self.version) and self.end_mode == End.MANUAL and self.end_day is None
+
+    def finish(self, following):
+        if self.follows_release:
+            if following and not following.cancelled:
+                return following.day, following.clock
+            return None, None
+        return self.end_day, self.end_clock
+
     class Meta:
         constraints = [
             models.CheckConstraint(

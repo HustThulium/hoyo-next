@@ -12,8 +12,20 @@ button:hover,select:hover,.choices label:hover{background:var(--hover)}
 svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
 nav,nav a,header,button,.filters,label,.meta,.state,.caption,.ongoing>summary{display:flex;align-items:center;gap:8px}
 nav{background:#242529;border-bottom:1px solid #333338;min-height:56px;padding:0 clamp(16px,2.5vw,32px);justify-content:space-between;font-size:14px}
-nav a{color:#dadadb;padding:10px;border-radius:8px;font-weight:550}
-nav a:hover{background:var(--hover);text-decoration:none}
+nav a,#updates{color:#dadadb;padding:10px;border-radius:8px;font-weight:550}
+nav a:hover,#updates:hover{background:var(--hover);text-decoration:none}
+#updates{position:relative;background:none;border:0;margin-left:auto}
+#updates.unread:after{content:"";position:absolute;right:1px;top:7px;width:7px;height:7px;border-radius:50%;background:#ff646e}
+#changelog{background:var(--surface);color:var(--text);width:min(460px,92vw);max-height:82dvh;border:1px solid var(--edge);border-radius:16px;padding:0 22px;overscroll-behavior:contain}
+#changelog::backdrop{background:#090b12aa}
+#changelog form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--surface);padding:14px 0}
+#changelog button{font-size:22px;line-height:1;padding:6px 10px}
+#changelog section{padding:16px 0;border-top:1px solid var(--edge);line-height:1.7}
+#changelog span{color:var(--green);font-size:13px}
+#changelog strong{color:var(--accent);margin-right:6px}
+#changelog ul,#changelog p{color:#d5d6dd;font-size:14px;margin:6px 0 0}
+#changelog ul{padding-left:20px}
+#changelog li::marker{color:var(--accent)}
 nav svg{width:20px;height:20px}
 .brand{letter-spacing:.075em;font-weight:750;color:#eee}
 .brand b{color:var(--accent)}
@@ -43,6 +55,9 @@ form{font-size:14px}
 select{padding:6px 9px;min-width:112px;max-width:180px;height:36px}
 .filters label{min-height:36px;margin-left:6px;gap:6px}
 .filters input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+#date-range{display:flex;align-items:center;gap:8px;flex-basis:100%;grid-column:1/-1}
+#date-range input{min-width:0;flex:1;max-width:170px;height:36px;padding:4px 7px}
+#filters:not(:has(option[value=custom]:checked)) #date-range{display:none}
 .reset{color:var(--accent);justify-content:center;min-height:36px;padding:6px 12px}
 .filters .reset{margin-left:auto}
 .reset svg{width:16px;height:16px}
@@ -83,6 +98,7 @@ summary:focus-visible{outline-offset:-3px}
 .tag{border-radius:4px;background:#3c4053;color:#cad3ff;padding:1px 6px;font-size:12px}
 .cast{color:#dedfeb;font-size:14px}
 .when{font-size:16px;font-weight:550;text-align:right;margin-right:10px}
+.when span{white-space:nowrap}
 .state{grid-column:4;color:#f2c387;font-size:13px;gap:5px;justify-self:start}
 .state svg{width:15px;height:15px}
 .yes{color:var(--green)}
@@ -106,6 +122,9 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
 }
 @media(max-width:720px){
   nav{min-height:48px;padding-inline:10px 18px}
+  nav a,#updates{padding:9px 6px;gap:4px;font-size:13px}
+  #updates.unread:after{right:-2px}
+  #date-range{font-size:13px}
   main{width:calc(100% - 32px);padding-top:22px}
   header{margin-bottom:18px}
   h1{font-size:26px}
@@ -145,4 +164,11 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
   .ongoing .when{max-width:90px;font-size:12px}
 }
 @media(max-width:520px){.prefix{display:none}}
+@media(max-width:400px){
+  header{position:relative;display:block}
+  header p{margin-top:8px}
+  h1.brand{font-size:21px;letter-spacing:.04em}
+  #copy{position:absolute;top:0;right:0;min-height:32px;min-width:0;padding:5px 8px;gap:4px;font-size:13px}
+  .ongoing .when{max-width:78px;text-wrap:balance}
+}
 @media(max-width:360px){.choices label,.choices button,.filters label,.filters .reset{font-size:12px;gap:3px}.game .icon{width:20px;height:20px}}

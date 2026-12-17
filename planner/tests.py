@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import schedule
+from . import history, schedule
 from .models import ChangeBatch, End, Event, Game, Kind, Tag
 from .views import expiration_time, snapshot
 
@@ -64,6 +64,29 @@ class PlannerTests(TestCase):
         self.assertEqual(self.client.get(self.board).status_code, 302)
         self.assertEqual(self.client.post(self.new, self.new_data).status_code, 302)
         self.assertEqual(self.client.get(reverse("setup")).status_code, 302)
+
+    def test_confirmed_auto_finish_preview_edit_and_undo(self):
+        a, b, c = self.versions()
+        self.assertEqual(self.status([a], official=True).status_code, 200)
+        a.refresh_from_db()
+        self.assertTrue(a.locked)
+        self.assertFalse(a.end_locked)
+        self.assertTrue(a.follows_release)
+        self.assertContains(self.client.get(reverse("edit", args=[a.pk])), "草稿，前台显示待定")
+        preview = self.edit(b, clock="09:30")
+        self.assertContains(preview, "结束联动：2037-01-27 → 2037-01-27 09:30")
+        self.assertContains(self.client.get(self.board), "至 2037-01-27 09:30")
+        history.undo(ChangeBatch.objects.latest("pk"), history.capture())
+        self.assertNotContains(self.client.get(self.board), "至 2037-01-27 09:30")
+        self.edit(a, end_mode="manual", end_day="2037-01-25", end_clock="17:00")
+        self.edit(b, clock="11:00")
+        self.assertContains(self.client.get(self.board), "至 2037-01-25 17:00")
+        self.edit(a, end_day="")
+        self.assertContains(self.client.get(self.board), "至 2037-01-27 11:00")
+        schedule.move_to_bin(b)
+        self.assertContains(self.client.get(self.board), "截止关联 7.5")
+        schedule.restore_from_bin(b)
+        self.assertContains(self.client.get(self.board), "至 2037-01-27 11:00")
 
     def test_plan_five_and_extend(self):
         data = dict(version="7.3", count=5, weeks=6, day=BASE)

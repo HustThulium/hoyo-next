@@ -74,6 +74,59 @@ class PublicApiTests(TestCase):
             rows = ctx["active"] + [e for day in ctx["days"] for e in day["events"]]
             self.assertCountEqual(self.ids(LIST + query), [e.pk for e in rows])
 
+    def test_public_release_end_follows_only_visible_successor(self):
+        update = Kind.objects.get(code="update")
+        current = self.event(-10, version="1.0", kind=update, official=True, locked=True)
+        path = f"{LIST}/{current.pk}"
+        initial = self.client.get(path)
+        self.assertTrue(initial.json()["end_pending"])
+        self.assertTrue(initial.json()["ongoing"])
+        self.assertIsNone(initial.json()["end_date"])
+        self.assertIsNone(initial.json()["end_time"])
+        other = self.event(1, version="2.0", kind=update, game=self.b)
+        following = self.event(2, version="1.1", kind=update, source=current, offset=12,
+                               clock=time(11, 30), published=False, title="隐藏排期")
+        self.assertEqual(self.client.get(path)["ETag"], initial["ETag"])
+        self.assertNotContains(self.client.get(ROOT), "隐藏排期")
+        self.assertContains(self.client.get(ROOT), "结束待定")
+        self.assertEqual(self.ids(LIST + "?start=2032-04-01&type=update&official=1"), [current.pk])
+        following.published = True
+        following.save()
+        released = self.client.get(path, HTTP_IF_NONE_MATCH=initial["ETag"])
+        self.assertEqual(released.status_code, 200)
+        self.assertEqual(released.json()["end_date"], "2032-03-02")
+        self.assertEqual(released.json()["end_time"], "11:30")
+        self.assertFalse(released.json()["end_pending"])
+        self.assertEqual(self.ids(LIST + "?start=2032-04-01&type=update&official=1"), [])
+        self.assertEqual(self.ids(LIST + "/next"), [other.pk])
+        self.assertContains(self.client.get(ROOT + "?official=1"), "11:30 结束")
+        following.clock = time(9, 15)
+        following.save()
+        self.assertEqual(self.client.get(path).json()["end_time"], "09:15")
+        following.clock = None
+        following.save()
+        self.assertIsNone(self.client.get(path).json()["end_time"])
+        for field in ["cancelled", "published"]:
+            following.cancelled = field == "cancelled"
+            following.published = field != "published"
+            following.save()
+            self.assertEqual(self.client.get(path).json(), initial.json())
+
+    def test_release_handoff_and_explicit_end(self):
+        update = Kind.objects.get(code="update")
+        a = self.event(-42, version="1", kind=update)
+        b = self.event(version="2", kind=update, source=a, clock=time(12))
+        self.assertEqual(self.ids(), [b.pk])
+        self.assertEqual(self.ids(LIST + "/next"), [])
+        self.assertFalse(self.client.get(f"{LIST}/{a.pk}").json()["ongoing"])
+        self.assertEqual(self.client.get(ROOT).context["active"], [b])
+        self.assertContains(self.client.get(ROOT + "?days=past7"), f'data-event="{a.pk}"', count=1)
+        a.end_day = self.day - timedelta(days=20)
+        a.end_clock = time(8)
+        a.save()
+        self.assertNotContains(self.client.get(ROOT + "?days=past7"), f'data-event="{a.pk}"')
+        self.assertEqual(self.client.get(f"{LIST}/{a.pk}").json()["end_time"], "08:00")
+
     def test_visibility_and_dictionaries(self):
         visible = self.event(link="javascript:alert(0)")
         visible.tags.create(name="周年庆")

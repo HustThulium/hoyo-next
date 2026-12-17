@@ -227,3 +227,42 @@ class TimelineTests(TestCase):
             self.event(f"额外事件{i}", game=i%5)
         with self.assertNumQueries(5):
             self.page()
+
+    def test_history_windows_and_tags(self):
+        tag = Tag.objects.create(name="往期标签")
+        self.event("窗口外", -7)
+        self.event("首日", -6, kind="art").tags.add(tag)
+        self.event("跨入窗口", -13, kind="pool", end_day=self.now.date()-timedelta(days=5))
+        self.event("昨日", -1, game=None)
+        self.event("已经结束", clock=time(11))
+        self.event("即将开始", clock=time(12, 20))
+        self.event("未定时刻")
+        self.event("私有记录", -2, published=False)
+        page = self.page(days="past7")
+        self.assertEqual([d["relative"] for d in page.context["days"]], ["今天","昨天","6 天前","13 天前"])
+        self.assertEqual(page.context["refresh_after"], 301)
+        for name in ["窗口外","即将开始","未定时刻","私有记录"]:
+            self.assertNotContains(page, name)
+        self.assertContains(page, "往期标签")
+        self.assertEqual(self.page(days="past7", type=["pool","art"], tag=tag.pk).context["count"], 1)
+        self.assertEqual(self.page(days="past", shared="0").context["count"], 4)
+        self.assertNotContains(self.page(), "往期标签")
+
+    def test_custom_dates_and_history_across_year(self):
+        self.event("元旦活动", 1)
+        self.event("跨年日程", -3, end_day=self.now.date()+timedelta(days=1))
+        self.event("早已结束", -376)
+        page = self.page(days="custom", start="2031-01-01", end="2031-01-01")
+        self.assertContains(page, "元旦活动", count=1)
+        self.assertContains(page, "跨年日程", count=1)
+        self.assertNotContains(page, "早已结束")
+        self.assertContains(self.page(days="past"), "2029年")
+        self.assertContains(self.page(days="custom", start="2031-01-02", end="2031-01-01"), "不能早于")
+        self.assertContains(self.page(days="custom", start="bogus"), "有效的开始")
+
+    def test_update_log_is_inline(self):
+        page = self.page()
+        self.assertContains(page, '<dialog id="changelog"', count=1)
+        self.assertContains(page, 'aria-controls="changelog"')
+        self.assertContains(page, "v1.1.0", count=1)
+        self.assertNotContains(page, "/changelog/")

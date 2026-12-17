@@ -1,22 +1,27 @@
 """Read-only timeline. Only use explicitly published event fields in the public UI."""
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import groupby
 
 from django.conf import settings
+from django.db.models import Q
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from .models import Game, Kind, Tag
-from .public import current_and_upcoming, game_scope, ordered, public_link, published_events
+from .public import current_and_upcoming, game_scope, ordered, overlapping, public_link, published_events
 
 
 RANGES = {"7": "未来 7 天", "14": "未来 14 天", "42": "未来 6 周",
-          "84": "未来 12 周", "all": "全部未来"}
+          "84": "未来 12 周", "all": "全部未来",
+          "past7": "过去 7 天", "past14": "过去 14 天", "past42": "过去 6 周",
+          "past84": "过去 12 周", "past": "全部历史", "custom": "自定义日期范围"}
 
 
 def relative(days):
+    if days < 0:
+        return {-1: "昨天", -2: "前天"}.get(days, f"{-days} 天前")
     return {0: "今天", 1: "明天", 2: "后天"}.get(days, f"{days} 天后")
 
 
@@ -25,7 +30,7 @@ def refresh_delay(now, events):
     today = now.date()
     target = datetime.combine(today + timedelta(days=1), time.min, now.tzinfo)
     for event in events:
-        for day, clock in ((event.day, event.clock), (event.end_day, event.end_clock)):
+        for day, clock in ((event.day, event.clock), (event.finish_day, event.finish_clock)):
             if day == today and clock is not None and clock >= now.time():
                 target = min(target, datetime.combine(today, clock, now.tzinfo))
     # Cross the boundary even when a point event is rendered at its exact start.
@@ -54,13 +59,33 @@ def timeline(request):
     kinds = list(Kind.objects.all())
     requested_types = set(params.getlist("type"))
     selected_types = [k.code for k in kinds if k.code in requested_types]
-    events = current_and_upcoming(published_events(), now)
-    events = game_scope(events, selected, shared)
-    # Keep the tag list stable while changing the range, type or confirmation filter.
-    tags = list(Tag.objects.filter(event__in=events).distinct())
+    today = now.date()
+    past = span.startswith("past")
+    custom = span == "custom"
+    start, end = today - timedelta(days=41), today
+    error = ""
+    events = game_scope(published_events(), selected, shared)
+    if custom:
+        try:
+            start, end = (date.fromisoformat(params.get(k, "")) for k in ("start", "end"))
+            if start > end:
+                error = "截止日期不能早于开始日期"
+        except ValueError:
+            error = "请选择有效的开始和截止日期"
+        events = events.none() if error else overlapping(events, start, end)
+    elif past:
+        start = date.min if span == "past" else today - timedelta(days=int(span[4:]) - 1)
+        events = overlapping(events, start, today)
+    else:
+        events = current_and_upcoming(events, now)
+    # Future tags stay stable across presets. Historical tags include retired events.
+    tag_events = events
+    if past:
+        tag_events = events.filter(Q(day__lt=today) | Q(day=today, clock__lte=now.time()))
+    tags = list(Tag.objects.filter(event__in=tag_events).distinct())
     tag = next((t for t in tags if str(t.pk) == params.get("tag")), None)
-    if span != "all":
-        events = events.filter(day__lt=now.date() + timedelta(days=int(span)))
+    if span.isdecimal():
+        events = events.filter(day__lt=today + timedelta(days=int(span)))
     if official:
         events = events.filter(official=True)
     if selected_types:
@@ -68,29 +93,39 @@ def timeline(request):
     if tag:
         events = events.filter(tags=tag)
 
-    active, upcoming = [], []
+    active, dated = [], []
     events = ordered(events, now)
+    if past or (custom and end <= today):
+        events = events.reverse()
     for event in events:
+        # Retain today's later starts for the refresh timer only.
+        if past and event.day == today and (event.clock is None or event.clock > now.time()):
+            continue
         if event.game_id:
             event.game = by_id[event.game_id]
         event.public_link = public_link(event.link)
         if event.ongoing:
             active.append(event)
         else:
-            upcoming.append(event)
-    active.sort(key=lambda e: (e.end_day is None, e.end_day, e.end_clock is None, e.end_clock))
+            dated.append(event)
+    active.sort(key=lambda e: (e.finish_day is None, e.finish_day, e.finish_clock is None, e.finish_clock))
     days = [{"date": day, "relative": relative((day - now.date()).days), "events": list(rows)}
-            for day, rows in groupby(upcoming, key=lambda e: e.day)]
+            for day, rows in groupby(dated, key=lambda e: e.day)]
     future = params.copy()
     if not tag:
         future.pop("tag", None)
     future["days"] = "all"
+    for key in ("start", "end"):
+        future.pop(key, None)
     return render(request, "planner/timeline.html", {
+        "past": past, "custom": custom, "range_error": error,
+        "start": start if custom else today - timedelta(days=41), "end": end,
+        "caption": "历史日程" if past else "所选日期" if custom else "接下来",
         "refresh_after": refresh_delay(now, events),
         "future_query": future.urlencode(),
         "site": settings.SITE, "today": now.date(), "games": games, "selected": selected,
         "kinds": kinds, "selected_types": selected_types, "tags": tags, "tag": tag, "official": official,
         "ranges": RANGES, "span": span, "shared": shared, "active": active,
-        "days": days, "count": len(upcoming), "filtered": bool(
+        "days": days, "count": len(dated), "filtered": bool(
             selected or selected_types or tag or official or not shared or span != "42"),
     })
