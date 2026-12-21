@@ -11,7 +11,7 @@
 <body>
 <header><nav>
   <a href="{% url 'board' %}" class="brand">HOYO <b>NEXT</b></a>
-  <span class="badge">v1.1.0 · 排期管理{% if request.hoyo_production %} · 正式{% endif %}</span>
+  <span class="badge">v1.1.1 · 排期管理{% if request.hoyo_production %} · 正式{% endif %}</span>
   {% if user.is_staff %}
   <a class="push" href="{% url 'timeline' %}" target="_blank" rel="noopener">查看日程 ↗</a>
   <a href="{% url 'stats' %}">访问统计</a>

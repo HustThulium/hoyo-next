@@ -12,6 +12,7 @@
     </span>
     {% if ongoing and e.finish_day %}<span class="when"><span>{{ e.finish_day|date:"n月j日" }}</span> <span>{{ e.finish_clock|time:"H:i" }} 结束</span></span>
     {% elif ongoing and e.auto_end %}<span class="when">结束待定</span>
+    {% elif e.show_finish %}<span class="when">{{ e.finish_clock|time:"H:i" }} 结束</span>
     {% elif not ongoing and e.clock %}<span class="when">{{ e.clock|time:"H:i" }}</span>{% endif %}
     {% if e.official %}<span class="state yes"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>已确认</span>
     {% else %}<span class="state"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 18 10 10 18 2 10Z"/></svg>预测</span>{% endif %}

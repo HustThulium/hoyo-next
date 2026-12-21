@@ -3,14 +3,13 @@ from datetime import date, datetime, time, timedelta
 from itertools import groupby
 
 from django.conf import settings
-from django.db.models import Q
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from .models import Game, Kind, Tag
-from .public import current_and_upcoming, game_scope, ordered, overlapping, public_link, published_events
+from .public import game_scope, ordered, overlapping, public_link, published_events
 
 
 RANGES = {"7": "未来 7 天", "14": "未来 14 天", "42": "未来 6 周",
@@ -77,12 +76,9 @@ def timeline(request):
         start = date.min if span == "past" else today - timedelta(days=int(span[4:]) - 1)
         events = overlapping(events, start, today)
     else:
-        events = current_and_upcoming(events, now)
-    # Future tags stay stable across presets. Historical tags include retired events.
-    tag_events = events
-    if past:
-        tag_events = events.filter(Q(day__lt=today) | Q(day=today, clock__lte=now.time()))
-    tags = list(Tag.objects.filter(event__in=tag_events).distinct())
+        events = overlapping(events, today, date.max)
+    # Keep tag choices stable across future presets, including all of today.
+    tags = list(Tag.objects.filter(event__in=events).distinct())
     tag = next((t for t in tags if str(t.pk) == params.get("tag")), None)
     if span.isdecimal():
         events = events.filter(day__lt=today + timedelta(days=int(span)))
@@ -98,19 +94,22 @@ def timeline(request):
     if past or (custom and end <= today):
         events = events.reverse()
     for event in events:
-        # Retain today's later starts for the refresh timer only.
-        if past and event.day == today and (event.clock is None or event.clock > now.time()):
-            continue
         if event.game_id:
             event.game = by_id[event.game_id]
         event.public_link = public_link(event.link)
         if event.ongoing:
             active.append(event)
         else:
+            # In a future preset, a past start can only match by ending today.
+            event.show_finish = not (past or custom) and event.day < today
+            event.display_day = event.finish_day if event.show_finish else event.day
+            event.display_clock = event.finish_clock if event.show_finish else event.clock
             dated.append(event)
     active.sort(key=lambda e: (e.finish_day is None, e.finish_day, e.finish_clock is None, e.finish_clock))
-    days = [{"date": day, "relative": relative((day - now.date()).days), "events": list(rows)}
-            for day, rows in groupby(dated, key=lambda e: e.day)]
+    if any(e.show_finish for e in dated):
+        dated.sort(key=lambda e: (e.display_day, e.display_clock is None, e.display_clock, e.pk))
+    days = [{"date": day, "relative": relative((day - today).days), "events": list(rows)}
+            for day, rows in groupby(dated, key=lambda e: e.display_day)]
     future = params.copy()
     if not tag:
         future.pop("tag", None)
@@ -120,7 +119,7 @@ def timeline(request):
     return render(request, "planner/timeline.html", {
         "past": past, "custom": custom, "range_error": error,
         "start": start if custom else today - timedelta(days=41), "end": end,
-        "caption": "历史日程" if past else "所选日期" if custom else "接下来",
+        "caption": "今天及以前" if past else "所选日期" if custom else "今天及以后",
         "refresh_after": refresh_delay(now, events),
         "future_query": future.urlencode(),
         "site": settings.SITE, "today": now.date(), "games": games, "selected": selected,

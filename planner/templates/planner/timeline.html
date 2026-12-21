@@ -16,7 +16,10 @@
 </nav>
 <dialog id="changelog" aria-labelledby="log-title">
   <form method="dialog"><h2 id="log-title">更新日志</h2><button aria-label="关闭" autofocus>×</button></form>
-  <section><strong>v1.1.0</strong> <span>最新</span>
+  <section><strong>v1.1.1</strong> <span>最新</span>
+    <p>「未来」和「过去」的日期预设都包含今天一整天。中午发布的立绘，晚上也能在默认时间线看到。</p>
+  </section>
+  <section><strong>v1.1.0</strong> <small>2026 年 12 月 17 日</small>
     <ul>
       <li>版更会显示在「进行中」，结束时间可随下一版更新自动调整。</li>
       <li>时间筛选支持查看历史日程，也可以指定起止日期。配合「版更」即可回顾往期版本。</li>
@@ -89,7 +92,7 @@
     {% empty %}
       <div class="empty">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-12 5h6"/></svg>
-        <p role="status">{% if range_error %}{{ range_error }}{% elif past %}当前筛选下没有已结束的日程{% elif custom %}所选日期内没有其他日程{% elif filtered %}当前筛选下没有即将开始的日程{% else %}未来 6 周暂无新的日程{% endif %}</p>
+        <p role="status">{% if range_error %}{{ range_error }}{% elif active %}所选日期内没有其他日程{% else %}所选日期内暂无符合条件的日程{% endif %}</p>
         {% if filtered %}<button type="submit" form="reset-filters" class="reset">重置筛选</button>{% endif %}
         {% if span != 'all' %}<a id="future" href="?{{ future_query }}">查看全部未来</a>{% endif %}
       </div>

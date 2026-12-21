@@ -69,14 +69,37 @@ class TimelineTests(TestCase):
         self.event("边界排除", 42)
         page = self.page()
         self.assertEqual([d["relative"] for d in page.context["days"]], ["今天","明天","41 天后"])
-        self.assertEqual([e.title for e in page.context["days"][0]["events"]], ["当天即将","当天待定"])
+        self.assertEqual([e.title for e in page.context["days"][0]["events"]],
+                         ["当天已过", "当天即将", "当天待定"])
         self.assertContains(page,"2031年1月1日")
         self.assertNotContains(page,"边界排除")
         self.assertContains(self.page(days="all"),"边界排除")
         self.assertNotContains(self.page(days="7"),"边界包含")
-        self.assertEqual(self.page(days="n/a").context["count"],4)
+        self.assertEqual(self.page(days="n/a").context["count"], 5)
 
-    def test_refresh_moves_pool_between_groups_and_removes_it_after_end(self):
+    def test_presets_include_all_of_today_and_its_tags(self):
+        early = self.event("原神立绘", kind="art", clock=time(0))
+        noon = self.event("中午立绘", kind="art", clock=time(12))
+        late = self.event("晚间立绘", kind="art", clock=time(23, 59))
+        untimed = self.event("未定时刻", kind="art")
+        early.tags.create(name="早间")
+        late.tags.create(name="夜间")
+        untimed.tags.create(name="仅日期")
+        yesterday = self.event("昨日立绘", -1, kind="art", clock=time(23, 59))
+        tomorrow = self.event("明日立绘", 1, kind="art", clock=time(0))
+        for span in ("7", "14", "42", "84", "all", "past7", "past14", "past42", "past84", "past"):
+            with self.subTest(span=span):
+                page = self.page(days=span, game=self.games[0].pk, type="art")
+                days = page.context["days"]
+                self.assertEqual(days[0]["date"], self.now.date())
+                self.assertCountEqual(days[0]["events"], [early, noon, late, untimed])
+                self.assertEqual(days[1]["events"], [yesterday if span.startswith("past") else tomorrow])
+                self.assertEqual(page.context["count"], 5)
+                self.assertEqual([t.name for t in page.context["tags"]], ["早间", "夜间", "仅日期"])
+        self.assertEqual(self.page(days="7", tag=early.tags.get().pk).context["count"], 1)
+        self.assertEqual(self.page(days="past7", tag=late.tags.get().pk).context["count"], 1)
+
+    def test_refresh_moves_pool_back_to_today_until_midnight(self):
         self.event("卡池开关", kind="pool", clock=time(12, 16),
                    end_day=self.now.date(), end_clock=time(12, 20))
         self.event("其他游戏", game=1, clock=time(12, 15, 30))
@@ -90,7 +113,12 @@ class TimelineTests(TestCase):
         self.assertEqual(len(page.context["active"]), 1)
         self.assertEqual(page.context["count"], 0)
         self.localtime.return_value = self.now.replace(minute=20)
+        page = self.page(**params)
+        self.assertEqual(page.context["active"], [])
+        self.assertContains(page, "卡池开关", count=1)
+        self.localtime.return_value = (self.now + timedelta(days=1)).replace(hour=0, minute=0)
         self.assertNotContains(self.page(**params), "卡池开关")
+        self.assertContains(self.page(days="past7", **params), "卡池开关", count=1)
 
     def test_refresh_at_beijing_midnight_and_date_only_end(self):
         self.event("当天截止", -1, end_day=self.now.date())
@@ -107,19 +135,25 @@ class TimelineTests(TestCase):
         self.assertEqual(page.context["refresh_after"], 86400)
 
     def test_interval_boundaries_and_pending(self):
-        self.event("过期", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,15))
+        self.event("今天结束", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,15))
+        self.event("昨天结束", -2, kind="pool", end_day=self.now.date()-timedelta(days=1))
+        self.event("上午立绘", kind="art", clock=time(10))
         self.event("临近关闭", -2, kind="pool", end_day=self.now.date(), end_clock=time(12,16))
         self.event("持续到今天", -3, end_day=self.now.date())
         self.event("截止不确定", -2, kind="pool", end_mode=End.NEXT)
         self.event("刚开始", clock=time(12,15), end_day=self.now.date())
         self.event("稍后开放", clock=time(12,16), end_day=self.now.date())
         page = self.page()
-        self.assertNotContains(page,"过期")
+        self.assertNotContains(page, "昨天结束")
+        self.assertContains(page, "12:15 结束", count=1)
+        self.assertEqual([d["date"] for d in page.context["days"]], [self.now.date()])
+        self.assertEqual([e.title for e in page.context["days"][0]["events"]],
+                         ["上午立绘", "今天结束", "稍后开放"])
         self.assertContains(page, "临近关闭", count=1)
         self.assertNotContains(page,"待定")
         self.assertEqual([e.title for e in page.context["active"]],
                          ["临近关闭","持续到今天","刚开始","截止不确定"])
-        self.assertEqual(page.context["count"],1)
+        self.assertEqual(page.context["count"], 3)
 
     def test_shared_multi_game_and_other_filters(self):
         tag = Tag.objects.create(name="周年庆")
@@ -241,11 +275,13 @@ class TimelineTests(TestCase):
         page = self.page(days="past7")
         self.assertEqual([d["relative"] for d in page.context["days"]], ["今天","昨天","6 天前","13 天前"])
         self.assertEqual(page.context["refresh_after"], 301)
-        for name in ["窗口外","即将开始","未定时刻","私有记录"]:
+        for name in ["窗口外", "私有记录"]:
             self.assertNotContains(page, name)
+        for name in ["已经结束", "即将开始", "未定时刻"]:
+            self.assertContains(page, name, count=1)
         self.assertContains(page, "往期标签")
         self.assertEqual(self.page(days="past7", type=["pool","art"], tag=tag.pk).context["count"], 1)
-        self.assertEqual(self.page(days="past", shared="0").context["count"], 4)
+        self.assertEqual(self.page(days="past", shared="0").context["count"], 6)
         self.assertNotContains(self.page(), "往期标签")
 
     def test_custom_dates_and_history_across_year(self):
@@ -264,5 +300,6 @@ class TimelineTests(TestCase):
         page = self.page()
         self.assertContains(page, '<dialog id="changelog"', count=1)
         self.assertContains(page, 'aria-controls="changelog"')
+        self.assertContains(page, '<strong>v1.1.1</strong> <span>最新</span>', count=1)
         self.assertContains(page, "v1.1.0", count=1)
         self.assertNotContains(page, "/changelog/")

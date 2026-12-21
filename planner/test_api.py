@@ -46,7 +46,7 @@ class PublicApiTests(TestCase):
         self.assertEqual(result.status_code, 200, result.content[:200])
         return [e["id"] for e in result.json()["items"]]
 
-    def test_timeline_parity(self):
+    def test_timeline_matches_explicit_calendar_window(self):
         active = self.event(-3, kind=self.pool, end_day=self.day, end_clock=time(12, 1),
                             official=True, characters=["甲", "乙"], link="https://example.org/news")
         self.event(-1, end_day=self.day, end_clock=time(12))
@@ -72,7 +72,8 @@ class PublicApiTests(TestCase):
         for query in ("", "?days=7", "?official=1", f"?game={self.a.pk}&shared=0", "?type=pool"):
             ctx = self.client.get(ROOT + query).context
             rows = ctx["active"] + [e for day in ctx["days"] for e in day["events"]]
-            self.assertCountEqual(self.ids(LIST + query), [e.pk for e in rows])
+            calendar = LIST + query + ("&" if query else "?") + f"start={self.day}"
+            self.assertCountEqual(self.ids(calendar), [e.pk for e in rows])
 
     def test_public_release_end_follows_only_visible_successor(self):
         update = Kind.objects.get(code="update")
