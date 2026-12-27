@@ -3,14 +3,15 @@ from datetime import date, datetime, time, timedelta
 from itertools import groupby
 
 from django.conf import settings
-from django.db.models import F, Min, Q
+from django.db.models import Min
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from .models import Game, Kind, RedeemCode, Tag
-from .public import game_scope, ordered, overlapping, public_link, published_events
+from .models import Game, Kind, Tag
+from .public import (active_codes, game_scope, ordered, overlapping, public_link,
+                     published_codes, published_events)
 
 
 RANGES = {"7": "未来 7 天", "14": "未来 14 天", "42": "未来 6 周",
@@ -27,13 +28,9 @@ def relative(days):
 
 def available_codes(now, games, selected):
     # Only game selection applies. Never include future codes or sources in public HTML.
-    published = RedeemCode.objects.filter(status=RedeemCode.Status.PUBLISHED)
-    if selected:
-        published = published.filter(game_id__in=selected)
+    published = published_codes(selected)
     next_change = published.filter(starts_at__gt=now).aggregate(start=Min("starts_at"))["start"]
-    codes = list(published.filter(
-        Q(starts_at=None) | Q(starts_at__lte=now), Q(expires_at=None) | Q(expires_at__gt=now),
-    ).defer("source").order_by(F("expires_at").asc(nulls_last=True), "-created_at", "-pk"))
+    codes = list(active_codes(published, now))
     for code in codes:
         code.game = games[code.game_id]
         if code.expires_at:

@@ -21,7 +21,7 @@ ROOT = "/hoyo_next/"
 API = ROOT + "api/v1/"
 ROUTES = {
     "timeline": "日程页面", "events": "日程列表", "events/next": "最近事件",
-    "events/{id}": "事件详情", "games": "游戏列表", "types": "事件类型",
+    "events/{id}": "事件详情", "codes": "兑换码", "games": "游戏列表", "types": "事件类型",
     "tags": "公开标签", "other": "其他 API 路径",
 }
 CREATE = """CREATE TABLE IF NOT EXISTS hits (

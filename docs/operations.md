@@ -23,6 +23,8 @@ prod up -d --no-build app
 
 ## 日常检查
 
+若代理按路径逐项放行，v1.3.0 需新增精确路径 `/hoyo_next/api/v1/codes`，保留查询参数。上线后从中文文档的「兑换码」页签测试游戏多选和分页，核对与时间线相同的可用范围、Swagger、OpenAPI、条件请求和后台统计。管理路径 `/hoyo_next/admin/codes/` 仍须隔离。
+
 ```sh
 docker compose ps app
 docker compose exec -T app python manage.py check

@@ -56,7 +56,8 @@ summary{font-weight:600}
 @media(max-width:900px){
  .layout{grid-template-columns:1fr;gap:14px;margin-top:16px}
  aside{position:static}aside h2{display:none}
- #methods{grid-template-columns:repeat(3,1fr)}
+ #methods{display:flex;flex-wrap:wrap}
+ #methods button{flex:1 0 23%;text-align:center}
 }
 @media(max-width:670px){
  main{width:calc(100% - 28px);padding-top:20px}

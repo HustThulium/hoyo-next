@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>API 文档 · HoYo Next</title>
-  <link rel="stylesheet" href="{% static 'planner/docs.css' %}?v=1">
-  <script defer src="{% static 'planner/docs.js' %}?v=1"></script>
+  <link rel="stylesheet" href="{% static 'planner/docs.css' %}?v=2">
+  <script defer src="{% static 'planner/docs.js' %}?v=2"></script>
 </head>
 <body>
 <nav><a href="{% url 'timeline' %}">‹　米游日程</a>
@@ -22,6 +22,7 @@
     <button data-path="events" aria-pressed="true">日程列表</button>
     <button data-path="events/next">最近事件</button>
     <button data-path="events/{id}">事件详情</button>
+    <button data-path="codes">兑换码</button>
     <button data-path="games">游戏列表</button>
     <button data-path="types">事件类型</button>
     <button data-path="tags">公开标签</button>
@@ -31,21 +32,21 @@
 <section id="try">
   <h2><code>GET</code> <span id="path">/hoyo_next/api/v1/events</span></h2>
   <p id="help">默认查询未来 42 天，包含进行中的活动。指定起止日期可以查询历史。</p>
-  <noscript><a href="{% url 'public:list_events' %}">直接查看日程 JSON</a></noscript>
+  <noscript><a href="{% url 'public:list_events' %}">日程 JSON</a> · <a href="{% url 'public:list_codes' %}">兑换码 JSON</a></noscript>
   <form id="request" data-base="{% url 'public:list_events' %}">
     <label id="single" hidden>事件 ID<input type="number" min="1" id="event-id" required disabled placeholder="从列表返回的 id 获取"></label>
     <div id="filters">
       <fieldset><legend>游戏 · 可多选，留空表示全部</legend>
       {% for g in games %}<label class="chip"><input type="checkbox" name="game" value="{{ g.pk }}">{{ g.name }}</label>{% endfor %}
-      <label class="chip"><input type="checkbox" id="shared" checked>通用事件</label>
+      <label class="chip event-only"><input type="checkbox" id="shared" checked>通用事件</label>
       </fieldset>
       <div class="grid">
-        <label>类型<select name="type"><option value="">全部类型</option>{% for k in types %}<option value="{{ k.code }}">{{ k.name }}</option>{% endfor %}</select></label>
-        <label>来源<select name="source"><option value="">全部来源</option><option value="confirmed">已确认</option><option value="predicted">预测</option></select></label>
-        <label>标签<select name="tag"><option value="">全部标签</option>{% for t in tags %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</select></label>
-        <label>查询天数<input type="number" name="days" min="1" max="366" placeholder="42"></label>
+        <label class="event-only">类型<select name="type"><option value="">全部类型</option>{% for k in types %}<option value="{{ k.code }}">{{ k.name }}</option>{% endfor %}</select></label>
+        <label class="event-only">来源<select name="source"><option value="">全部来源</option><option value="confirmed">已确认</option><option value="predicted">预测</option></select></label>
+        <label class="event-only">标签<select name="tag"><option value="">全部标签</option>{% for t in tags %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</select></label>
+        <label class="event-only">查询天数<input type="number" name="days" min="1" max="366" placeholder="42"></label>
         <label>返回条数<input type="number" name="limit" min="1" max="100" placeholder="50"></label>
-        <label class="range">跳过条数<input type="number" name="offset" min="0" max="1000000" placeholder="0"></label>
+        <label class="paged">跳过条数<input type="number" name="offset" min="0" max="1000000" placeholder="0"></label>
         <label class="range">起始日期<input type="date" name="start"></label>
         <label class="range">截止日期（含）<input type="date" name="end"></label>
       </div>
@@ -64,7 +65,13 @@
 <section class="guide">
 <h2>接入说明</h2>
 <p>复制请求地址即可在第三方应用中使用。所有接口仅返回公开数据。草稿、已取消和回收站中的事件以及管理备注不会公开。</p>
-<details open><summary>时间、筛选与分页</summary>
+<details id="code-guide"><summary>兑换码查询与有效期</summary>
+<p><a href="{% url 'public:list_codes' %}"><code>GET {% url 'public:list_codes' %}</code></a> 只列出当前已发布、已生效且未过期的兑换码。省略 <code>game</code> 查询全部游戏，可重复传入最多 32 个正整数游戏 ID，例如 <code>?game=1&amp;game=2&amp;limit=10&amp;offset=0</code>。不接受日程筛选参数。</p>
+<p>按到期时间从早到晚排列，未知排在最后。同一到期时间按创建时间和 ID 倒序。<code>limit</code> 默认 50，范围 1 至 100。<code>offset</code> 默认 0，最多 1000000。<code>total</code> 为分页前总数，当前页没有结果时 <code>items</code> 为空数组。</p>
+<p>每项含记录 <code>id</code>、游戏 <code>game</code>（ID 与名称）、兑换码 <code>code</code>、奖励 <code>reward</code>、使用限制 <code>restrictions</code> 和最后修改时间 <code>updated_at</code>。奖励与限制未填写时返回 <code>null</code>。</p>
+<p>时间均带北京时间偏移。<code>starts_at</code> 为生效时刻，<code>null</code> 表示发布即生效。到达 <code>expires_at</code> 时失效，<code>null</code> 表示有效期未知。若 <code>expiry_date_only</code> 为 <code>true</code>，失效时刻为所填日期的次日零点。例如仅填 12 月 31 日，可使用至该日结束。</p>
+</details>
+<details id="event-guide" open><summary>日程时间、筛选与分页</summary>
 <p>列表按开始日期、时刻和 ID 升序，同日没有时刻的事件排在最后。只传 <code>days</code> 时，从今天起查询尚未开始和进行中的日程。指定 <code>start</code> 或 <code>end</code> 时按自然日计算，包含与区间重叠的卡池。起止均包含在内，最多 366 天。<code>days</code> 与 <code>end</code> 二选一。</p>
 <p>重复传入 <code>game</code> 可以选择多个游戏。默认包含通用事件，<code>shared=0</code> 排除。<code>type</code> 使用类型标识，<code>tag</code> 使用标签 ID。<code>source</code> 可取 confirmed 或 predicted。也可沿用时间线的 <code>official=1</code> 仅看已确认。</p>
 <p><code>total</code> 是分页前总数，<code>items</code> 是本页数据。列表每页默认 50 条，上限 100 条。通过 <code>offset</code> 翻页。最近事件默认取未来 366 天内最近的 1 条，不含进行中。</p></details>

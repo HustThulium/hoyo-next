@@ -8,12 +8,13 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import schedule
-from .models import End, Event, Game, Kind, Removal, Tag
+from .models import End, Event, Game, Kind, RedeemCode, Removal, Tag
 from .views import snapshot
 
 ROOT = "/hoyo_next/"
 API = ROOT + "api/v1/"
 LIST = API + "events"
+CODES = API + "codes"
 
 
 @override_settings(STATS_FILE=None)
@@ -28,7 +29,7 @@ class PublicApiTests(TestCase):
         self.now = timezone.make_aware(datetime(2032, 2, 29, 12))
         local = timezone.localtime
         clock = patch("django.utils.timezone.localtime",
-                      side_effect=lambda value=None, **kw: self.now if value is None else local(value, **kw))
+                      side_effect=lambda value=None, *args, **kw: self.now if value is None else local(value, *args, **kw))
         clock.start()
         self.addCleanup(clock.stop)
         self.day = self.now.date()
@@ -45,6 +46,85 @@ class PublicApiTests(TestCase):
         result = self.client.get(path)
         self.assertEqual(result.status_code, 200, result.content[:200])
         return [e["id"] for e in result.json()["items"]]
+
+    def code(self, value, **values):
+        return RedeemCode.objects.create(**{
+            "status": "published", "game": self.a, "code": value, "source": "仅供内部核查", **values,
+        })
+
+    def test_current_codes_visibility_and_public_fields(self):
+        self.code("PRIVATE", status="draft")
+        self.code("OFFLINE", status="withdrawn")
+        self.code("NOTYET", starts_at=self.now + timedelta(seconds=1))
+        self.code("EXPIRED", expires_at=self.now)
+        visible = self.code("Test123", starts_at=self.now, reward="星琼 ×100", restrictions="仅限国服",
+                            expires_at=self.now.replace(hour=23, minute=59, second=59))
+        unknown = self.code("NOEND")
+        RedeemCode.objects.filter(pk=visible.pk).update(updated_at=self.now)
+        response = self.client.get(CODES)
+        self.assertEqual(response.status_code, 200)
+        page = response.json()
+        self.assertEqual((page["total"], page["limit"], page["offset"], page["timezone"]),
+                         (2, 50, 0, "Asia/Shanghai"))
+        self.assertNotContains(response, "仅供内部核查")
+        self.assertNotContains(response, visible.copy_key.hex)
+        entry, second = page["items"]
+        self.assertEqual(entry, {
+            "id": visible.pk, "game": {"id": self.a.pk, "name": self.a.name}, "code": "Test123",
+            "reward": "星琼 ×100", "restrictions": "仅限国服", "starts_at": "2032-02-29T12:00:00+08:00",
+            "expires_at": "2032-02-29T23:59:59+08:00", "expiry_date_only": False,
+            "updated_at": self.now.isoformat(),
+        })
+        self.assertEqual(second["id"], unknown.pk)
+        for field in ("reward", "restrictions", "starts_at", "expires_at"):
+            self.assertIsNone(second[field])
+
+    def test_codes_game_scope_order_and_pagination_match_timeline(self):
+        end = self.now + timedelta(hours=12)
+        unknown = self.code("NOEND")
+        first = self.code("FIRST", expires_at=end, date_only=True)
+        second = self.code("SECOND", game=self.b, expires_at=end)
+        early = self.code("EARLY", game=self.b, expires_at=end - timedelta(seconds=1))
+        RedeemCode.objects.update(created_at=self.now)
+        self.assertEqual(self.ids(CODES), [early.pk, second.pk, first.pk, unknown.pk])
+        self.assertEqual(self.ids(CODES + f"?game={self.a.pk}"), [first.pk, unknown.pk])
+        query = f"?game={self.b.pk}&game={self.a.pk}&game={self.a.pk}"
+        html = self.client.get(ROOT + query)
+        self.assertEqual(self.ids(CODES + query), [c.pk for c in html.context["codes"]])
+        page = self.client.get(CODES + query + "&limit=1&offset=2").json()
+        self.assertEqual((page["limit"], page["offset"], page["total"]), (1, 2, 4))
+        self.assertEqual(len(page["items"]), 1)
+        self.assertTrue(page["items"][0]["expiry_date_only"])
+        self.assertEqual(page["items"][0]["expires_at"], "2032-03-01T00:00:00+08:00")
+        self.assertEqual(self.ids(CODES + "?game=999999"), [])
+        self.assertEqual(self.ids(CODES + "?offset=4"), [])
+
+    def test_codes_reject_event_filters_and_invalid_parameters(self):
+        for query in ("?days=7", "?type=pool", "?shared=0", "?published=0", "?source=confirmed",
+                      "?limit=101", "?limit=0", "?offset=-1", "?limit=1&limit=2", "?game=0",
+                      "?game=abc", "?game=1" + "&game=2" * 32):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get(CODES + query).status_code, 422)
+        self.assertEqual(self.client.post(CODES).status_code, 405)
+        self.assertEqual(self.client.options(CODES)["Access-Control-Allow-Origin"], "*")
+
+    def test_code_cache_revalidates_at_time_boundaries_and_on_withdrawal(self):
+        delta = timedelta(seconds=1)
+        self.code("SOON", starts_at=self.now + delta, expires_at=self.now + delta * 2)
+        other = self.code("ACTIVE")
+        initial = self.client.get(CODES)
+        cached = self.client.get(CODES, HTTP_IF_NONE_MATCH=initial["ETag"])
+        self.assertEqual(cached.status_code, 304)
+        self.assertEqual(cached["Access-Control-Allow-Origin"], "*")
+        self.now += delta
+        started = self.client.get(CODES, HTTP_IF_NONE_MATCH=initial["ETag"])
+        self.assertEqual(started.json()["total"], 2)
+        self.now += delta
+        expired = self.client.get(CODES, HTTP_IF_NONE_MATCH=started["ETag"])
+        self.assertEqual(expired.json()["total"], 1)
+        other.status = "withdrawn"
+        other.save()
+        self.assertEqual(self.client.get(CODES, HTTP_IF_NONE_MATCH=expired["ETag"]).json()["items"], [])
 
     def test_timeline_matches_explicit_calendar_window(self):
         active = self.event(-3, kind=self.pool, end_day=self.day, end_clock=time(12, 1),
@@ -265,8 +345,14 @@ class PublicApiTests(TestCase):
     def test_schema_and_local_docs(self):
         schema = self.client.get(ROOT + "openapi.json").json()
         self.assertEqual(set(schema["paths"]), {API + path for path in
-                         ("events", "events/next", "events/{id}", "games", "types", "tags")})
+                         ("events", "events/next", "events/{id}", "codes", "games", "types", "tags")})
         for op in schema["paths"].values():
             self.assertEqual(list(op), ["get"])
-        self.assertContains(self.client.get(ROOT + "docs/"), LIST)
+        params = schema["paths"][CODES]["get"]["parameters"]
+        self.assertEqual({p["name"] for p in params}, {"game", "limit", "offset"})
+        docs = self.client.get(ROOT + "docs/")
+        self.assertContains(docs, LIST)
+        self.assertContains(docs, 'data-path="codes"')
+        self.assertContains(docs, CODES)
+        self.assertContains(docs, "expiry_date_only")
         self.assertContains(self.client.get(ROOT + "docs/swagger/"), ROOT + "openapi.json")

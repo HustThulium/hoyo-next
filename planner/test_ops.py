@@ -74,6 +74,15 @@ class RequestTests(IsolatedOps):
         self.assertEqual((data["limited"], data["errors"], data["api"]), (1, 2, 3))
         self.assertEqual(dict(data["codes"]), {200: 1, 429: 1, 503: 1})
 
+    def test_code_queries_have_separate_counters(self):
+        path = API + "codes"
+        initial = self.client.get(path)
+        self.client.get(path, HTTP_IF_NONE_MATCH=initial["ETag"])
+        self.client.get(path + "?shared=0")
+        rows = report(self.today, 7)["endpoints"]
+        codes = next(row for row in rows if row["name"] == "codes")
+        self.assertEqual((codes["total"], codes["cached"], codes["errors"]), (3, 1, 1))
+
     def test_dashboard_is_private_and_not_counted(self):
         user = get_user_model().objects.create_superuser("tester")
         self.assertEqual(self.client.get(STATS_URL).status_code, 302)

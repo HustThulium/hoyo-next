@@ -5,7 +5,7 @@ from django.conf import settings
 from django.db.models import Case, F, FilteredRelation, Q, When
 from django.http import HttpResponseNotFound
 
-from .models import End, Event
+from .models import End, Event, RedeemCode
 
 
 class PrivateAdmin:
@@ -20,6 +20,18 @@ class PrivateAdmin:
                 return HttpResponseNotFound()
             request.hoyo_production = True
         return self.get_response(request)
+
+
+def published_codes(selected):
+    codes = RedeemCode.objects.filter(status=RedeemCode.Status.PUBLISHED).defer("source")
+    return codes.filter(game_id__in=selected) if selected else codes
+
+
+def active_codes(published, now):
+    """Use the same half-open validity window and stable order for HTML and API."""
+    return published.filter(
+        Q(starts_at=None) | Q(starts_at__lte=now), Q(expires_at=None) | Q(expires_at__gt=now),
+    ).order_by(F("expires_at").asc(nulls_last=True), "-created_at", "-pk")
 
 
 def published_events():

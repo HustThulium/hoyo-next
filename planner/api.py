@@ -13,8 +13,8 @@ from ninja.openapi.docs import Swagger
 from ninja.renderers import JSONRenderer
 
 from .models import End, Game, Kind, Tag
-from .public import (current_and_upcoming, game_scope, ongoing_at, ordered, overlapping,
-                     public_link, published_events)
+from .public import (active_codes, current_and_upcoming, game_scope, ongoing_at, ordered,
+                     overlapping, public_link, published_codes, published_events)
 
 
 class PublicJSON(JSONRenderer):
@@ -28,7 +28,7 @@ api = NinjaAPI(
     docs=Swagger(settings={"validatorUrl": None, "displayRequestDuration": True}),
     description=(
         "免密钥，只读。日期和时刻均为北京时间。仅返回已发布、未取消、未移入回收站的事件。"
-        "默认包含通用事件，允许跨域 GET。支持 If-None-Match 和 304。"
+        "日程默认包含通用事件。兑换码仅返回当前可用的条目。允许跨域 GET，支持 If-None-Match 和 304。"
         "限流时请根据 Retry-After 等待后重试。"
     ),
 )
@@ -71,6 +71,26 @@ class PublicEvent(Schema):
     updated_at: datetime = Field(description="日程最后修改时间，含时区偏移")
 
 
+class PublicCode(Schema):
+    id: int = Field(description="兑换码记录 ID")
+    game: Named
+    code: str = Field(description="兑换码原文，保留大小写")
+    reward: str | None = Field(description="兑换内容，未填写时为 null")
+    restrictions: str | None = Field(description="使用限制，未填写时为 null")
+    starts_at: datetime | None = Field(description="生效时间，含该时刻。null 表示发布即生效")
+    expires_at: datetime | None = Field(description="失效时间，不含该时刻。null 表示有效期未知")
+    expiry_date_only: bool = Field(description="仅指定失效日期时为 true，此时 expires_at 是次日北京时间零点")
+    updated_at: datetime = Field(description="记录最后修改时间，含时区偏移")
+
+
+class CodePage(Schema):
+    items: list[PublicCode]
+    total: int = Field(description="本次筛选命中的总条数，分页前")
+    limit: int
+    offset: int
+    timezone: str
+
+
 class EventPage(Schema):
     items: list[PublicEvent]
     total: int = Field(description="本次筛选命中的总条数，分页前")
@@ -81,8 +101,16 @@ class EventPage(Schema):
     timezone: str
 
 
-class Filters(Schema):
+class GameFilter(Schema):
     game: list[Id] = Field(default_factory=list, max_length=32, description="游戏 ID，重复传参为多选")
+
+
+class CodeFilters(GameFilter):
+    limit: int = Field(50, ge=1, le=100, description="每页条数")
+    offset: int = Field(0, ge=0, le=1000000, description="跳过条数")
+
+
+class Filters(GameFilter):
     shared: bool = Field(True, description="是否同时包含通用事件，0 排除")
     type: str | None = Field(None, max_length=50, description="事件类型标识，如 pool")
     tag: Id | None = Field(None, description="标签 ID")
@@ -192,6 +220,25 @@ def event_detail(request, id: Id):
     if not event:
         raise HttpError(404, "未找到公开资源。")
     return serialize(event)
+
+
+@api.get("/api/v1/codes", response={200: CodePage, **errors}, tags=["兑换码"], summary="查询当前可用的兑换码")
+def list_codes(request, filters: Query[CodeFilters]):
+    """仅返回已发布、已生效且未过期的兑换码。按失效时间升序，未知在后，同一时刻按创建时间和 ID 降序。
+    不传 game 查询全部游戏，可重复传入多个游戏 ID。时间包含北京时间偏移。无匹配时 items 为空。"""
+    check_params(request, CodeFilters.model_fields)
+    codes = active_codes(published_codes(filters.game), timezone.localtime())
+    rows = codes.select_related("game").defer("copy_key")[filters.offset:filters.offset + filters.limit]
+    return {
+        "total": codes.count(), "limit": filters.limit, "offset": filters.offset, "timezone": settings.TIME_ZONE,
+        "items": [{
+            "id": row.pk, "game": row.game, "code": row.code, "reward": row.reward or None,
+            "restrictions": row.restrictions or None,
+            "starts_at": timezone.localtime(row.starts_at) if row.starts_at else None,
+            "expires_at": timezone.localtime(row.expires_at) if row.expires_at else None,
+            "expiry_date_only": row.date_only, "updated_at": timezone.localtime(row.updated_at),
+        } for row in rows],
+    }
 
 
 @api.get("/api/v1/games", response={200: list[Named], **errors}, tags=["字典"], summary="游戏列表")
