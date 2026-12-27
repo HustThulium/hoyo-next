@@ -128,6 +128,9 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin-bottom:18px}
 .fields>*{align-self:end;min-width:0}
 .fields>div:has(fieldset){align-self:start}
+.generate-options fieldset>div{max-height:45vh;overflow:auto;overflow-wrap:anywhere}
+.generate-options input[type=checkbox]{flex-shrink:0}
+.generate-options .group-pick{margin-left:12px;min-height:32px}
 .version{display:grid;grid-template-columns:1fr 1.3fr 60px 1fr;gap:12px;align-items:end;padding:10px 0;border-top:1px solid var(--line)}
 .version small,.version span{margin-bottom:10px}
 #versions,.setup form>div{margin-bottom:18px}

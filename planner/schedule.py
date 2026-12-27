@@ -53,19 +53,68 @@ def extend_release(anchor, data):
         )
 
 
-def generate(selected, rules):
+def elapsed(day, clock, now):
+    return day is not None and (day < now.date() or
+                                (day == now.date() and clock is not None and clock < now.time()))
+
+
+def relative_end(event, release, following):
+    anchor = {End.START: event, End.RELEASE: release, End.NEXT: following}[event.end_mode]
+    return plus(anchor.day, event.end_offset) if anchor else None
+
+
+def overwrite_times(event, rule, release, following, now):
+    """Keep each protected boundary together with its original scheduling rule."""
+    kept = []
+    fields = ("day", "offset", "clock", "end_day", "end_mode", "end_offset", "end_clock")
+    before = {field: getattr(event, field) for field in fields}
+    if event.locked or elapsed(event.day, event.clock, now):
+        kept.append("开始已锁定" if event.locked else "开始已发生")
+    else:
+        event.offset, event.clock = rule.offset, rule.clock
+        event.day = plus(release.day, event.offset)
+    if event.end_locked or elapsed(event.end_day, event.end_clock, now):
+        kept.append("结束已锁定" if event.end_locked else "结束已发生")
+    else:
+        event.end_mode, event.end_offset, event.end_clock = rule.end_mode, rule.end_offset, rule.end_clock
+        event.end_day = None if event.end_mode == End.MANUAL else relative_end(event, release, following)
+    changed = [field for field in fields if before[field] != getattr(event, field)]
+    if changed:
+        event.save(update_fields=[*changed, "updated_at"])
+    if kept:
+        return f"{event.title} · {'、'.join(kept)}，保留原设置"
+    if not changed:
+        return f"{event.title} · 时间设置已一致，跳过"
+
+
+def generate(selected, rules, *, overwrite=False):
     notices = []
+    now = timezone.localtime()
+    selected, rules = list(selected), list(rules)
+    children = Event.objects.filter(source__in=selected)
+    existing = {(e.source_id, e.rule_id): e for e in children if e.rule_id}
+    following = {e.source_id: e for e in children if e.version}
+    titles = set(Event.objects.filter(game_id__in={e.game_id for e in selected}).values_list("game_id", "title"))
     for release in selected:
         for rule in rules:
             if release.game_id != rule.game_id or not release.version:
                 raise ValidationError("请选择同一游戏的版本与模板。")
             title = f"{release.version} {rule.name}"
-            if release.children.filter(rule=rule).exists():
-                notices.append(f"{title} 已存在或已取消，跳过")
+            key = release.pk, rule.pk
+            event = existing.get(key)
+            if event:
+                if event.cancelled or not overwrite:
+                    reason = "已取消" if event.cancelled else "已存在"
+                    notices.append(f"{event.title} · {reason}，跳过")
+                else:
+                    notice = overwrite_times(event, rule, release, following.get(release.pk), now)
+                    if notice:
+                        notices.append(notice)
                 continue
-            if Event.objects.filter(game=release.game, title=title).exists():
+            if (release.game_id, title) in titles:
                 raise ValidationError(f"{title} 与已有事件同名，请先核对。")
-            Event.objects.create(game=release.game, kind=rule.kind, title=title,
+            titles.add((release.game_id, title))
+            existing[key] = Event.objects.create(game_id=release.game_id, kind_id=rule.kind_id, title=title,
                 rule=rule, source=release, day=plus(release.day, rule.offset),
                 offset=rule.offset, clock=rule.clock, end_mode=rule.end_mode,
                 end_offset=rule.end_offset, end_clock=rule.end_clock)
@@ -232,6 +281,8 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=
     now = timezone.localtime()
     notices = []
     changed = {k for k,e in items.items() if k not in original or e.updated_at != original[k].updated_at}
+    # Direct edits are already stored. Only write again if propagation changed a field.
+    dirty = set()
 
     def update(e, part, target):
         start = part == "start"
@@ -242,8 +293,7 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=
         old = original.get(e.pk)
         old_date = getattr(old, field, None)
         clock = (old.clock if start else old.end_clock) if old else None
-        past = old_date and (old_date < now.date() or
-                             (old_date == now.date() and clock and clock < now.time()))
+        past = elapsed(old_date, clock, now)
         locked = e.locked if start else e.end_locked
         if locked or (past and (e.pk, part) not in unlocked):
             reason = "已锁定" if locked else "已发生"
@@ -252,6 +302,7 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=
         else:
             setattr(e, field, target)
             changed.add(e.pk)
+            dirty.add(e.pk)
 
     for key in order:
         e = items[key]
@@ -264,6 +315,7 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=
         # use their requested absolute day, so a group shift is applied only once.
         if key in shifted:
             e.offset = (e.day - source.day).days
+            dirty.add(key)
         if (e.version or e.series) and e.offset <= 0:
             raise ValidationError("版本或重复事件必须晚于前一项。")
         update(e, "start", plus(source.day, e.offset))
@@ -277,13 +329,11 @@ def recalculate(game, original, unlocked=(), changed_successor_of=None, shifted=
                 check_end or (e.end_mode == End.NEXT and following and following.pk in changed)):
             continue
         if e.end_mode != End.MANUAL:
-            anchor = {End.START: e, End.RELEASE: items.get(e.source_id),
-                      End.NEXT: following}[e.end_mode]
-            if not anchor:
+            target = relative_end(e, items.get(e.source_id), following)
+            if target is None:
                 notices.append(f"{e.title} 缺少下一版日期，结束待定")
-            update(e, "end", plus(anchor.day, e.end_offset) if anchor else None)
+            update(e, "end", target)
         e.clean()
-        old = original.get(e.pk)
-        if not old or (old.day, old.end_day) != (e.day, e.end_day):
+        if e.pk in dirty:
             e.save()
     return notices

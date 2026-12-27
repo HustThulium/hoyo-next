@@ -28,8 +28,13 @@
     <p>沿用上版的时间偏移和截止规则。取消勾选可跳过对应项目。</p>
   {% else %}<p>上版没有可沿用的关联事件，只创建版更。</p>{% endif %}
 {% elif action == 'generate' %}
-  <p>默认模板仅供试排，使用前请核对该游戏的规则。已生成和已取消的项目会跳过。</p>
-  <div class="fields">{{ form.as_div }}</div>
+  <p>默认只补缺少的事件。每个版本按所选模板各生成一次，已取消的事件始终跳过。</p>
+  <div class="fields generate-options">
+    <div>{{ form.selected.as_field_group }}</div>
+    <div>{{ form.rules.as_field_group }}</div>
+  </div>
+  <label class="check">{{ form.overwrite }} {{ form.overwrite.label }}</label>
+  <p>勾选后，按模板重算起止日期、时刻及偏移。开始和结束分别判断，已锁定或已发生的时间保持不变。保留事件资料和确认、发布状态。</p>
 {% elif action == 'bulk' %}
   <details class="selection"><summary>已选 {{ selected|length }} 条日程</summary>
     {% for e in selected %}<small>{{ e.day|date:"Y-m-d" }}　{{ e.title }}</small>{% endfor %}
@@ -72,11 +77,18 @@
 </div>
 {% if preview %}<section class="box" id="preview" aria-live="polite">
 <h2>{% if recycle %}将{% if action == 'trash' %}移入回收站{% else %}还原{% endif %} {{ affected }} 条{% if adjusted %}，另调整 {{ adjusted }} 条关联日程{% endif %}{% else %}变更预览 · {{ changes|length }} 条{% endif %}</h2>
-{% for n in notices %}<p class="warn">{{ n }}</p>{% endfor %}
+{% if action == 'generate' %}
+  <p>新增 {{ added }} 条 · 覆盖 {{ overwritten }} 条 · 跳过 {{ skipped }} 条</p>
+  {% if notices %}<details class="selection"{% if notices|length <= 5 %} open{% endif %}>
+    <summary>查看跳过、保留或待定的原因（{{ notices|length }}）</summary>
+    {% for n in notices %}<small>{{ n }}</small>{% endfor %}
+  </details>{% endif %}
+{% else %}{% for n in notices %}<p class="warn">{{ n }}</p>{% endfor %}{% endif %}
 {% for item in changes %}
 <div class="diff"><div><strong>{{ item.event.title }}</strong>
-<small>{{ item.status }} · {% if item.event.official %}已确认{% else %}预测{% endif %}{% if recycle and item.event.published %} · 已发布{% endif %}{% if item.event.locked %} · 开始锁定{% endif %}{% if item.event.end_locked and item.event.end_day %} · 结束锁定{% endif %}</small></div>
+<small>{{ item.status }} · {% if item.event.official %}已确认{% else %}预测{% endif %}{% if recycle or action == 'generate' %}{% if item.event.published %} · 已发布{% endif %}{% endif %}{% if item.event.locked %} · 开始锁定{% endif %}{% if item.event.end_locked and item.event.end_day %} · 结束锁定{% endif %}</small></div>
 <div>{% if item.old and item.old != item.new %}<small>{% if action == 'merge' %}原标签{% else %}原定{% endif %} {{ item.old }}</small>{% endif %}{{ item.new }}
+{% if item.clears_end %}<small class="warn">模板为「手动填写或待定」，将清除原截止时间。</small>{% endif %}
 {% for text in item.extra %}<small>{{ text }}</small>{% endfor %}</div></div>
 {% endfor %}
 {% if changes %}<button type="submit" class="{% if action == 'trash' %}danger{% else %}primary{% endif %}" name="confirm" value="{{ token }}">{% if action == 'trash' %}确认移入回收站{% elif action == 'restore' %}确认还原{% else %}确认保存 {{ changes|length }} 条{% endif %}</button>{% else %}<p>没有需要保存的变更。</p>{% endif %}

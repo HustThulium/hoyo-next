@@ -300,6 +300,7 @@ class TimelineTests(TestCase):
         page = self.page()
         self.assertContains(page, '<dialog id="changelog"', count=1)
         self.assertContains(page, 'aria-controls="changelog"')
-        self.assertContains(page, '<strong>v1.1.1</strong> <span>最新</span>', count=1)
+        self.assertContains(page, '<strong>v1.2.0</strong> <span>最新</span>', count=1)
+        self.assertContains(page, "v1.1.1", count=1)
         self.assertContains(page, "v1.1.0", count=1)
         self.assertNotContains(page, "/changelog/")

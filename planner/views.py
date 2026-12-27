@@ -291,6 +291,20 @@ def dates(event, following=None):
     return start
 
 
+def template_diff(before, after):
+    # Dates alone don't reveal a change of anchor or a clock on a pending end.
+    if before.offset != after.offset:
+        yield f"开始偏移 {before.offset:+d} 天 → {after.offset:+d} 天"
+    if before.end_mode != after.end_mode:
+        yield f"结束依据 {before.get_end_mode_display()} → {after.get_end_mode_display()}"
+    if before.end_offset != after.end_offset:
+        yield f"结束偏移 {before.end_offset:+d} 天 → {after.end_offset:+d} 天"
+    if before.end_clock != after.end_clock and (not before.end_day or not after.end_day):
+        old = before.end_clock.strftime("%H:%M") if before.end_clock else "无"
+        new = after.end_clock.strftime("%H:%M") if after.end_clock else "无"
+        yield f"结束时刻 {old} → {new}"
+
+
 def mutate(action, event, game, data):
     notices, unlocked = [], set()
     if action == "versions":
@@ -298,7 +312,7 @@ def mutate(action, event, game, data):
     elif action == "extend":
         schedule.extend_release(event, data)
     elif action == "generate":
-        notices = schedule.generate(data["selected"], data["rules"])
+        notices = schedule.generate(data["selected"], data["rules"], overwrite=data["overwrite"])
     elif action in ("new", "copy"):
         schedule.create_events(game, data)
     elif action == "bulk":
@@ -370,6 +384,9 @@ def changeset(action, game, event, data):
             status = "取消" if new.cancelled else "恢复"
         extra = []
         if previous:
+            if action == "generate" and data["overwrite"]:
+                status = "覆盖时间"
+                extra.extend(template_diff(previous, new))
             old_tags = "、".join(t.name for t in previous.tags.all())
             new_tags = "、".join(t.name for t in new.tags.all())
             if old_tags != new_tags:
@@ -377,7 +394,9 @@ def changeset(action, game, event, data):
             if previous.link != new.link:
                 extra.append(f"公告链接 {previous.link or '无'} → {new.link or '无'}")
         changes.append({"event": new, "old": dates(previous, old_next.get(key)) if previous else "",
-                        "new": dates(new, new_next.get(key)), "status": status, "extra": extra})
+                        "new": dates(new, new_next.get(key)), "status": status, "extra": extra,
+                        "clears_end": bool(action == "generate" and previous and previous.end_day
+                                           and new.end_mode == End.MANUAL and not new.end_day)})
     return changes, notices
 
 
@@ -474,7 +493,10 @@ def work(request, action, pk=None):
                 if "confirm" in posted:
                     if signing.loads(posted["confirm"], salt="plan", max_age=900) != digest:
                         raise ValidationError("数据或输入已变化，请重新预览。")
-                    history.record(ACTIONS[action], original, merged=merged,
+                    label = ACTIONS[action]
+                    if action == "generate" and any(c["status"] == "覆盖时间" for c in changes):
+                        label = "补关联事件并覆盖时间"
+                    history.record(label, original, merged=merged,
                                    events=scope_events.all() if scope_events is not None else None)
                     if recycle:
                         messages.success(request, "已移入回收站。" if action == "trash" else "已还原事件。")
@@ -489,6 +511,10 @@ def work(request, action, pk=None):
                 if recycle:
                     affected = sum(c["status"] in ("移入回收站", "还原") for c in changes)
                     ctx.update(affected=affected, adjusted=len(changes) - affected)
+                if action == "generate":
+                    added = sum(c["status"] == "新增" for c in changes)
+                    total = len(form.cleaned_data["selected"]) * len(form.cleaned_data["rules"])
+                    ctx.update(added=added, overwritten=len(changes) - added, skipped=total - len(changes))
                 ctx.update(changes=changes, notices=notices, preview=True,
                            token=signing.dumps(digest, salt="plan"))
                 transaction.set_rollback(True)

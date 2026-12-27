@@ -107,6 +107,7 @@ class GenerateForm(forms.Form):
                                               widget=forms.CheckboxSelectMultiple)
     rules = forms.ModelMultipleChoiceField(label="选择模板项", queryset=Rule.objects.none(),
                                            widget=forms.CheckboxSelectMultiple)
+    overwrite = forms.BooleanField(label="按最新模板覆盖已有事件的时间", required=False)
 
     def __init__(self, game, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -114,7 +115,9 @@ class GenerateForm(forms.Form):
             version="").order_by("day")
         self.fields["selected"].label_from_instance = lambda e: f"{e.version}　{e.day}"
         self.fields["rules"].queryset = Rule.objects.filter(game=game).order_by("offset", "id")
-        self.fields["rules"].label_from_instance = lambda r: f"{r.name}　{r.offset:+d} 天"
+        self.fields["rules"].label_from_instance = lambda r: (
+            f"{r.name}　{r.offset:+d} 天" + (r.clock.strftime(" %H:%M") if r.clock else "")
+        )
 
 
 def split(text):

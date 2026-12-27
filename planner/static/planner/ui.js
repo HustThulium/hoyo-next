@@ -13,6 +13,29 @@
     form.addEventListener('input', invalidate);
     form.addEventListener('change', invalidate);
   }
+  for (const group of form.querySelectorAll('.generate-options fieldset')) {
+    const boxes = [...group.querySelectorAll('input[type=checkbox]')];
+    if (!boxes.length) continue;
+    const legend = group.querySelector('legend');
+    const label = legend.textContent.trim();
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'group-pick';
+    legend.append(toggle);
+    const refresh = () => {
+      const count = boxes.filter(box => box.checked).length;
+      const action = count === boxes.length ? '清空' : '全选';
+      toggle.textContent = `${action}（${count}/${boxes.length}）`;
+      toggle.setAttribute('aria-label', `${label} · ${action}`);
+    };
+    toggle.addEventListener('click', () => {
+      const checked = boxes.some(box => !box.checked);
+      for (const box of boxes) box.checked = checked;
+      group.dispatchEvent(new Event('change', {bubbles:true}));
+    });
+    group.addEventListener('change', refresh);
+    refresh();
+  }
   for (const b of form.querySelectorAll('[data-weeks]')) {
     b.onclick = () => {
       field('duration').value = Number(b.dataset.weeks) * 7;

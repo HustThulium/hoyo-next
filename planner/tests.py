@@ -118,6 +118,166 @@ class PlannerTests(TestCase):
         last_pool.refresh_from_db()
         self.assertEqual(last_pool.end_day, c.day+timedelta(days=41))
 
+    def test_generate_overwrite_opt_in_mixed_batch_retry_and_undo(self):
+        a, b, c = self.versions()
+        rule = self.game.rule_set.get(name="上半卡池")
+        schedule.generate([a, b], self.game.rule_set.all())
+        schedule.recalculate(self.game, {})
+        pool = a.children.get(rule=rule)
+        pool.title = "特别卡池"
+        pool.characters, pool.note, pool.link = ["甲"], "保留", "https://example.com/"
+        pool.official = pool.published = True  # Confirmed, then manually unlocked.
+        pool.save()
+        schedule.set_tags(pool, ["周年庆"])
+        before = history.capture()
+        rule.name, rule.kind = "改名后", self.other
+        rule.offset, rule.clock = 2, time(9, 30)
+        rule.end_mode, rule.end_offset, rule.end_clock = End.START, 14, time(18)
+        rule.save()
+        url = reverse("work", args=["generate"])
+        data = dict(selected=[a.pk, c.pk], rules=[rule.pk])
+        self.assertFalse(self.client.get(url).context["form"]["overwrite"].value())
+        default = self.client.post(url, data)
+        self.assertContains(default, "新增 1 条 · 覆盖 0 条 · 跳过 1 条")
+        data["overwrite"] = "on"
+        preview = self.client.post(url, data)
+        self.assertContains(preview, "新增 1 条 · 覆盖 1 条 · 跳过 0 条")
+        self.assertContains(preview, "开始偏移 +0 天 → +2 天")
+        self.assertContains(preview, "原定 2036-12-16 11:00 至 2037-01-06 14:59")
+        self.assertEqual(history.capture(), before)
+        self.assertEqual(self.client.post(url, dict(data, confirm=preview.context["token"])).status_code, 302)
+        pool.refresh_from_db()
+        self.assertEqual((pool.day, pool.clock), (BASE + timedelta(days=2), time(9, 30)))
+        self.assertEqual((pool.end_day, pool.end_clock), (BASE + timedelta(days=16), time(18)))
+        self.assertEqual((pool.offset, pool.end_mode, pool.end_offset), (2, End.START, 14))
+        created = c.children.get(rule=rule)
+        self.assertEqual((created.title, created.kind), ("7.5 改名后", self.other))
+        batch = ChangeBatch.objects.get()
+        self.assertEqual(set(batch.after), {str(pool.pk), str(created.pk)})
+        for field in ("title", "kind_id", "tags", "characters", "link", "note", "published", "official",
+                      "locked", "end_locked", "source_id", "rule_id"):
+            self.assertEqual(batch.before[str(pool.pk)][field], batch.after[str(pool.pk)][field])
+        self.assertContains(self.client.post(url, data), "没有需要保存的变更")
+        self.assertEqual(Event.objects.get(pk=pool.pk).updated_at, pool.updated_at)
+        self.undo_batch(batch)
+        self.assertEqual(history.capture(Event.objects.all()), before)
+
+    def test_generate_overwrite_partial_locks_and_cancelled(self):
+        a, b, c = self.versions()
+        rule = self.game.rule_set.get(name="上半卡池")
+        cancelled = self.game.rule_set.get(name="版本前瞻")
+        schedule.generate([a, b, c], [rule, cancelled])
+        schedule.recalculate(self.game, {})
+        a.children.filter(rule=rule).update(locked=True)
+        b.children.filter(rule=rule).update(end_locked=True)
+        c.children.filter(rule=rule).update(locked=True, end_locked=True)
+        Event.objects.filter(rule=cancelled).update(cancelled=True)
+        cancelled.offset = -8
+        cancelled.save()
+        rule.offset, rule.clock = 3, None
+        rule.end_mode, rule.end_offset, rule.end_clock = End.START, 10, time(16)
+        rule.save()
+        data = dict(selected=[a.pk, b.pk, c.pk], rules=[rule.pk, cancelled.pk], overwrite="on")
+        preview = self.save(reverse("work", args=["generate"]), data, 2)
+        self.assertContains(preview, "开始已锁定")
+        self.assertContains(preview, "结束已锁定")
+        self.assertContains(preview, "已取消，跳过", count=3)
+        first, second, last = Event.objects.filter(rule=rule).order_by("day")
+        self.assertEqual((first.day, first.offset, first.clock), (a.day, 0, time(11)))
+        self.assertEqual((first.end_day, first.end_clock), (a.day + timedelta(days=10), time(16)))
+        self.assertEqual((second.day, second.offset, second.clock), (b.day + timedelta(days=3), 3, None))
+        self.assertEqual((second.end_mode, second.end_offset, second.end_day, second.end_clock),
+                         (End.RELEASE, 21, b.day + timedelta(days=21), time(14, 59)))
+        self.assertTrue(last.locked and last.end_locked)
+        self.assertEqual(Event.objects.filter(rule=cancelled, cancelled=True, offset=-12).count(), 3)
+
+    def test_generate_overwrite_elapsed_start_future_end(self):
+        a, b, _ = self.versions()
+        rule = self.game.rule_set.get(name="下半卡池")
+        schedule.generate([a, b], [rule])
+        schedule.recalculate(self.game, {})
+        rule.offset, rule.clock = 23, time(12)
+        rule.end_offset, rule.end_clock = -2, time(14)
+        rule.save()
+        data = dict(selected=[a.pk, b.pk], rules=[rule.pk], overwrite="on")
+        moment = datetime.combine(b.day + timedelta(days=21), time(19), ZoneInfo("Asia/Shanghai"))
+        with patch("planner.schedule.timezone.localtime", return_value=moment):
+            preview = self.save(reverse("work", args=["generate"]), data, 1)
+        self.assertContains(preview, "开始已发生")
+        self.assertContains(preview, "结束已发生")
+        first, second = Event.objects.filter(rule=rule).order_by("day")
+        self.assertEqual((first.end_offset, first.end_clock), (-1, time(15)))
+        self.assertEqual((second.offset, second.clock), (21, time(18)))
+        self.assertEqual((second.end_offset, second.end_clock), (-2, time(14)))
+
+    def test_generate_overwrite_same_dates_pending_and_manual_end(self):
+        a, b, c = self.versions()
+        rule = self.game.rule_set.get(name="上半卡池")
+        schedule.generate([a, c], [rule])
+        schedule.recalculate(self.game, {})
+        url = reverse("work", args=["generate"])
+        data = dict(selected=[a.pk, c.pk], rules=[rule.pk], overwrite="on")
+        rule.end_mode, rule.end_offset = End.NEXT, -21
+        rule.save()
+        preview = self.save(url, data, 2)
+        self.assertContains(preview, "结束依据 相对本版本更新 → 相对下一版更新", count=2)
+        self.assertEqual(a.children.get(rule=rule).end_day, b.day - timedelta(days=21))
+        self.assertIsNone(c.children.get(rule=rule).end_day)
+        rule.end_clock = time(16)
+        rule.save()
+        self.assertContains(self.save(url, data, 2), "结束时刻 14:59 → 16:00")
+        self.edit(a, duration=35)
+        self.assertEqual(a.children.get(rule=rule).end_day, BASE + timedelta(days=14))
+        rule.end_mode, rule.end_offset, rule.end_clock = End.MANUAL, 0, None
+        rule.save()
+        self.assertContains(self.save(url, data, 2), "将清除原截止时间", count=1)
+        self.assertFalse(Event.objects.filter(rule=rule, end_day__isnull=False).exists())
+
+    def test_generate_overwrite_stale_preview_and_invalid_batch_roll_back(self):
+        a, b, _ = self.versions()
+        rule = self.game.rule_set.get(name="上半卡池")
+        schedule.generate([a, b], [rule])
+        schedule.recalculate(self.game, {})
+        b.children.filter(rule=rule).update(end_locked=True)
+        before = history.capture()
+        url = reverse("work", args=["generate"])
+        data = dict(selected=[a.pk, b.pk], rules=[rule.pk], overwrite="on")
+        rule.offset = 5
+        rule.save()
+        token = self.client.post(url, data).context["token"]
+        self.assertContains(self.client.post(url, dict(data, overwrite="", confirm=token)), "重新预览")
+        rule.offset = 6
+        rule.save()
+        self.assertContains(self.client.post(url, dict(data, confirm=token)), "重新预览")
+        rule.offset, rule.end_offset = 22, 30
+        rule.save()
+        self.assertContains(self.client.post(url, data), "结束时间早于开始时间")
+        self.assertEqual(history.capture(), before)
+        self.assertFalse(ChangeBatch.objects.exists())
+
+    def test_generate_overwrite_only_active_slot_and_current_game(self):
+        a, b, _ = self.versions()
+        rule = self.game.rule_set.get(name="版本前瞻")
+        schedule.generate([a], [rule])
+        archived = a.children.get(rule=rule)
+        schedule.move_to_bin(archived)
+        rule.offset = -10
+        rule.save()
+        url = reverse("work", args=["generate"])
+        data = dict(selected=[a.pk], rules=[rule.pk], overwrite="on")
+        other_rule = Game.objects.last().rule_set.first()
+        self.assertTrue(self.client.post(url, dict(data, rules=[other_rule.pk])).context["form"].errors)
+        self.assertTrue(self.client.post(url, dict(data, selected=[archived.pk])).context["form"].errors)
+        self.save(url, data, 1)
+        current = a.children.get(rule=rule)
+        self.assertNotEqual(archived.pk, current.pk)
+        rule.offset = -9
+        rule.save()
+        self.save(url, data, 1)
+        self.assertEqual(a.children.get(rule=rule).offset, -9)
+        self.assertEqual(Event.all_objects.get(pk=archived.pk).offset, -12)
+        self.assertFalse(b.children.filter(rule=rule).exists())
+
     def test_short_cycle_cross_year_independent_pool(self):
         a,b,c = self.versions()
         schedule.generate([a,b], self.game.rule_set.all())
