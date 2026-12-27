@@ -25,6 +25,8 @@ prod up -d --no-build app
 
 若代理按路径逐项放行，v1.3.0 需新增精确路径 `/hoyo_next/api/v1/codes`，保留查询参数。上线后从中文文档的「兑换码」页签测试游戏多选和分页，核对与时间线相同的可用范围、Swagger、OpenAPI、条件请求和后台统计。管理路径 `/hoyo_next/admin/codes/` 仍须隔离。
 
+同时放行单个静态文件 `/hoyo_next/static/planner/redeem.woff2`。确认响应为 `font/woff2`，在时间线展开含英文字母或数字的兑换码并验证混排和复制。字体子集已随仓库提供，构建时无需另行下载。
+
 ```sh
 docker compose ps app
 docker compose exec -T app python manage.py check

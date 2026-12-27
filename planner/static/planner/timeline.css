@@ -1,6 +1,14 @@
+@font-face{
+  font-family:"HoYo Code";
+  src:url("redeem.woff2") format("woff2");
+  font-weight:600;
+  font-display:swap;
+  /* Leave space metrics to the UI font so Chinese-only codes need no download. */
+  unicode-range:U+0021-007E;
+}
 *{box-sizing:border-box}
-:root{color-scheme:dark;--bg:#1d1e20;--surface:#292a2f;--hover:#313239;--edge:#3b3c43;--text:#f2f2f5;--muted:#b0b2bf;--accent:#b6c5ff;--green:#86dcb9}
-body{min-height:100svh;margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+:root{color-scheme:dark;--ui-font:system-ui,"Microsoft YaHei",sans-serif;--bg:#1d1e20;--surface:#292a2f;--hover:#313239;--edge:#3b3c43;--text:#f2f2f5;--muted:#b0b2bf;--accent:#b6c5ff;--green:#86dcb9}
+body{min-height:100svh;margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:15px/1.5 var(--ui-font);font-variant-numeric:tabular-nums}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 h1,h2,h3,p{margin:0}
@@ -78,7 +86,7 @@ summary::-webkit-details-marker{display:none}
 .redeem-game{grid-area:game;font-size:14px;font-weight:550}
 .redeem-game .icon{width:29px;height:29px;border-radius:7px;flex:none}
 .redeem-info{grid-area:info;display:grid;gap:3px}
-.redeem-info code{font:600 15px/1.3 Consolas,monospace;letter-spacing:.045em;justify-self:start;user-select:text}
+.redeem-info code{font:600 15px/1.3 "HoYo Code",var(--ui-font);justify-self:start;user-select:text}
 .expiry{grid-area:time;text-align:right;word-break:keep-all}
 .copied{grid-area:mark;justify-self:center;color:var(--green);font-size:13px;white-space:nowrap}
 .copy-code{grid-area:action;justify-content:center;min-height:36px;gap:5px;padding:6px;color:var(--accent);background:#333951;font-size:13px;font-weight:550}
