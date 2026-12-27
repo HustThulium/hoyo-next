@@ -1,5 +1,5 @@
 """Staff tools for redeem codes, independent of the event schedule."""
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from uuid import uuid4
 
 from django import forms
@@ -20,6 +20,41 @@ Status = RedeemCode.Status
 PHASES = {"active": "可用", "pending": "待生效", "expired": "已过期",
           Status.DRAFT: "草稿", Status.WITHDRAWN: "已下架"}
 
+# Beijing broadcast time, calendar days to expiry, exclusive cutoff. Suggestions only.
+PREVIEW_TIMES = {
+    "原神": ("20:00", 3, "12:00"),
+    "崩坏：星穹铁道": ("19:30", 3, "00:00"),
+    "绝区零": ("19:30", 2, "23:59:59"),
+}
+
+
+def preview_times(game, day):
+    start, days, end = PREVIEW_TIMES[game]
+    return {"start_day": day.isoformat(), "start_clock": start,
+            "end_day": (day + timedelta(days=days)).isoformat(), "end_clock": end}
+
+
+def new_code_times(data, initial):
+    today = timezone.localdate()
+    games = {str(pk): name for pk, name in Game.objects.filter(name__in=PREVIEW_TIMES).values_list("pk", "name")}
+    presets = {key: preview_times(name, today) for key, name in games.items()}
+    if data is None:
+        initial.update(presets.get(initial["game"], {}))
+    elif data.get("preset_day") and data.get("game") in games:
+        # A form may be left open overnight. Only advance an untouched preset.
+        game = data["game"]
+        try:
+            previous = date.fromisoformat(data["preset_day"])
+            old = preview_times(games[game], previous)
+        except (ValueError, OverflowError):
+            return presets, data
+        if previous != today and all(data.get(k) == v for k, v in old.items()):
+            data = data.copy()
+            data["preset_day"] = today.isoformat()
+            for field, value in presets[game].items():
+                data[field] = value
+    return presets, data
+
 
 class CodeSettings(forms.Form):
     game = forms.ModelChoiceField(label="游戏", queryset=Game.objects.all(), empty_label="请选择游戏")
@@ -27,7 +62,8 @@ class CodeSettings(forms.Form):
     start_day = date_field("生效日期", required=False)
     start_clock = clock_field("生效时刻")
     end_day = date_field("失效日期", required=False)
-    end_clock = clock_field("失效时刻")
+    end_clock = forms.TimeField(label="失效时刻", required=False, widget=forms.TimeInput(
+        format="%H:%M:%S", attrs={"type": "time", "step": 1}))
     restrictions = forms.CharField(label="使用限制", max_length=200, required=False)
     source = forms.CharField(label="来源（仅后台可见）", max_length=500, required=False)
 
@@ -44,8 +80,10 @@ class CodeSettings(forms.Form):
             self.add_error("end_day", "请同时填写失效日期。")
         if any(d and not 2 <= d.year <= 9998 for d in (start, end)):
             raise forms.ValidationError("日期超出支持范围。")
-        if any(t and (t.second or t.microsecond) for t in (first, last)):
-            raise forms.ValidationError("时刻只需填写到分钟。")
+        if first and (first.second or first.microsecond):
+            self.add_error("start_clock", "生效时刻请填写到分钟。")
+        if last and last.microsecond:
+            self.add_error("end_clock", "失效时刻请填写到秒。")
         data["date_only"] = bool(end and last is None)
         if data["date_only"]:
             end += timedelta(days=1)
@@ -124,6 +162,9 @@ def edit(request, pk=None):
             "restrictions": instance.restrictions, "source": instance.source,
         }
     data = request.POST if request.method == "POST" else None
+    presets = {}
+    if not instance:
+        presets, data = new_code_times(data, initial)
     form = CodeSettings(data, initial=initial)
     limit = 1 if instance else 100
     row_set = forms.formset_factory(CodeRow, extra=0 if instance else 2, min_num=1, validate_min=True,
@@ -152,7 +193,7 @@ def edit(request, pk=None):
             return redirect(reverse("codes", query=request.GET))
     return render(request, "planner/code_form.html", {
         "heading": "编辑兑换码" if instance else "新增兑换码", "instance": instance,
-        "form": form, "rows": rows,
+        "form": form, "rows": rows, "presets": presets,
         "limit": limit, "revision": request.POST.get("revision", "") if form.is_bound else (
             instance.updated_at.isoformat() if instance else ""),
     })

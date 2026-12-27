@@ -49,6 +49,13 @@ class RedeemCode(models.Model):
             day = timezone.localdate(self.expires_at)
             return day - timedelta(days=1) if self.date_only else day
 
+    @property
+    def expiry_clock(self):
+        if self.expires_at and not self.date_only:
+            end = timezone.localtime(self.expires_at)
+            return end.strftime("%H:%M:%S" if end.second else "%H:%M")
+        return ""
+
     class Meta:
         verbose_name = verbose_name_plural = "兑换码"
         constraints = [

@@ -11,7 +11,20 @@
     <h2>{% if instance %}发布设置{% else %}本批次共用设置{% endif %}</h2>
     <p>生效日期留空则发布后立即展示，失效日期留空则持续展示至下架。只填日期时，从生效日零点起展示至失效日结束。</p>
     {{ form.non_field_errors }}
-    <div class="fields">{% for field in form %}<div>{{ field.as_field_group }}</div>{% endfor %}</div>
+    <div class="fields">
+      {% for field in form %}
+        <div>{{ field.as_field_group }}</div>
+        {% if field.name == "status" and presets %}
+          {{ presets|json_script:"code-presets" }}
+          <input type="hidden" name="preset_day" value="{% if form.is_bound %}{{ form.data.preset_day }}{% else %}{{ form.initial.start_day }}{% endif %}">
+          <div class="row presets" id="code-times" style="grid-column:1/-1" hidden>
+            <span class="sub" role="status"></span>
+            <button type="button" id="use-preview">填入前瞻时间</button>
+            <button type="button" id="clear-times">清空时间</button>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
   </section>
   <section class="box">
     <h2>兑换码与奖励</h2>

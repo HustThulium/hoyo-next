@@ -1,4 +1,38 @@
 (() => {
+  const presets = document.querySelector('#code-presets');
+  if (presets) {
+    const times = JSON.parse(presets.textContent);
+    const controls = document.querySelector('#code-times');
+    const fields = controls.closest('form').elements;
+    const inputs = ['start_day', 'start_clock', 'end_day', 'end_clock'];
+    const restore = document.querySelector('#use-preview');
+    const clear = document.querySelector('#clear-times');
+    const current = () => times[fields.game.value];
+    function display() {
+      controls.hidden = !current();
+      restore.hidden = !!fields.preset_day.value;
+      clear.hidden = inputs.every(key => !fields[key].value);
+      controls.querySelector('span').textContent = fields.preset_day.value
+        ? '已按创建当天的前瞻时间预填，可按公告修改。普通码可清空时间。'
+        : '使用自定义时间，留空可立即生效或不设截止。';
+    }
+    function apply(values) {
+      for (const key of inputs) fields[key].value = values?.[key] || '';
+      fields.preset_day.value = values?.start_day || '';
+      display();
+    }
+    for (const key of inputs) fields[key].addEventListener('input', () => {
+      fields.preset_day.value = '';
+      display();
+    });
+    fields.game.addEventListener('change', () => {
+      if (fields.preset_day.value || inputs.every(key => !fields[key].value)) apply(current());
+      else display();
+    });
+    restore.onclick = () => apply(current());
+    clear.onclick = () => apply(null);
+    display();
+  }
   const add = document.querySelector('#code-add');
   if (add) {
     const count = document.querySelector('#id_codes-TOTAL_FORMS');

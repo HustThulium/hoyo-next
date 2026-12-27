@@ -14,7 +14,7 @@
     <small class="expiry">
       {% if item.expires_at %}
         {% with day=item.expiry_day %}
-          {% if day == today %}今天{% else %}{% if day.year != today.year %}{{ day|date:"Y年" }}<wbr>{% endif %}{{ day|date:"n月j日" }}{% endif %}{% if not item.date_only %} {{ item.expires_at|date:"H:i" }} {% endif %}到期
+          {% if day == today %}今天{% else %}{% if day.year != today.year %}{{ day|date:"Y年" }}<wbr>{% endif %}{{ day|date:"n月j日" }}{% endif %}{% if not item.date_only %} {{ item.expiry_clock }} {% endif %}到期
         {% endwith %}
       {% else %}有效期未知{% endif %}
     </small>

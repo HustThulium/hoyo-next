@@ -102,6 +102,60 @@ class CodeTests(TestCase):
         data.update({f"codes-{i}-code": value for i, value in enumerate(codes)})
         return self.client.post(url, data | fields)
 
+    def test_preview_defaults_by_game_on_beijing_creation_day(self):
+        self.client.force_login(self.admin)
+        with patch("planner.codes.timezone.localdate", return_value=self.now.date()):
+            for game, start, day, end in [
+                ("原神", "20:00", "2031-01-03", "12:00"),
+                ("崩坏：星穹铁道", "19:30", "2031-01-03", "00:00"),
+                ("绝区零", "19:30", "2031-01-02", "23:59:59"),
+            ]:
+                pk = Game.objects.get(name=game).pk
+                response = self.client.get(reverse("code_new"), {"game": pk})
+                initial = response.context["form"].initial
+                self.assertEqual(initial, {"game": str(pk), "start_day": "2030-12-31",
+                                           "start_clock": start, "end_day": day, "end_clock": end})
+                self.assertContains(response, 'id="code-presets"')
+            other = Game.objects.get(name="崩坏3")
+            result = self.client.get(reverse("code_new"), {"game": other.pk})
+            self.assertNotIn("start_day", result.context["form"].initial)
+
+    def test_overnight_submission_changes_only_unmodified_presets(self):
+        values = dict(start_day="2030-12-30", start_clock="20:00", end_day="2031-01-02",
+                      end_clock="12:00", preset_day="2030-12-30")
+        with patch("planner.codes.timezone.localdate", return_value=self.now.date()):
+            self.submit("AUTO", "BATCH", **values)
+            self.submit("CUSTOM", **(values | {"start_clock": "20:15"}))
+            self.submit("CLEAR", start_day="", start_clock="", end_day="", end_clock="")
+        for code in ("AUTO", "BATCH"):
+            row = RedeemCode.objects.get(code=code)
+            self.assertEqual(row.starts_at, self.now + timedelta(hours=8))
+            self.assertEqual(row.expires_at, self.now + timedelta(days=3))
+        custom = RedeemCode.objects.get(code="CUSTOM")
+        self.assertEqual(custom.starts_at, self.now - timedelta(hours=15, minutes=45))
+        self.assertEqual(custom.expires_at, self.now + timedelta(days=2))
+        blank = RedeemCode.objects.get(code="CLEAR")
+        self.assertIsNone(blank.starts_at)
+        self.assertIsNone(blank.expires_at)
+        edit = self.client.get(reverse("code_edit", args=[blank.pk]))
+        self.assertNotContains(edit, "code-presets")
+        self.assertIsNone(edit.context["form"]["start_day"].value())
+
+    def test_second_precision_and_edited_defaults(self):
+        zzz = Game.objects.get(name="绝区零")
+        values = dict(game=zzz.pk, start_day="2030-12-29", start_clock="19:30",
+                      end_day="2030-12-31", end_clock="23:59:59")
+        self.submit("LAST", **values)
+        item = RedeemCode.objects.get()
+        edit = self.client.get(reverse("code_edit", args=[item.pk]))
+        self.assertContains(edit, 'value="23:59:59"')
+        self.assertNotContains(edit, "code-presets")
+        self.submit("LAST", instance=item, **values)
+        item.refresh_from_db()
+        self.assertEqual(item.expires_at, self.now.replace(hour=23, minute=59, second=59))
+        self.assertContains(self.page(item.expires_at - timedelta(seconds=1)), "23:59:59 到期")
+        self.assertNotContains(self.page(item.expires_at), "<code>LAST</code>")
+
     def test_batch_and_date_precision(self):
         response = self.submit(" A ", "B", "", start_day="2030-12-31", end_day="2030-12-31",
                                source="来源", restrictions="限制", **{"codes-0-reward": "奖励甲"})

@@ -21,7 +21,7 @@
       {% if item.restrictions %}<small>{{ item.restrictions }}</small>{% endif %}</div>
     <div><span class="badge {{ item.phase }}">{{ item.label }}</span>
       {% if item.starts_at %}<small>{{ item.starts_at|date:"Y-m-d H:i" }} 生效</small>{% endif %}
-      <small>{% if item.expires_at %}{{ item.expiry_day|date:"Y-m-d" }}{% if not item.date_only %} {{ item.expires_at|date:"H:i" }}{% endif %} 到期{% else %}有效期未知{% endif %}</small>
+      <small>{% if item.expires_at %}{{ item.expiry_day|date:"Y-m-d" }}{% if not item.date_only %} {{ item.expiry_clock }}{% endif %} 到期{% else %}有效期未知{% endif %}</small>
     </div>
     <form class="row" method="post" action="{% url 'code_status' item.pk %}{% querystring %}">{% csrf_token %}
       <input type="hidden" name="revision" value="{{ item.updated_at.isoformat }}">
