@@ -36,6 +36,74 @@
     });
   }
 
+  // Local preferences stay outside the shared URL. Keep working if storage is blocked.
+  const codePrefix = 'hoyo-next.codes.v1.';
+  const codeMemory = new Map();
+  function readCode(id) {
+    if (codeMemory.has(id)) return codeMemory.get(id);
+    try { return localStorage.getItem(codePrefix + id) === '1'; } catch { return false; }
+  }
+  function rememberCode(id, value) {
+    try { localStorage.setItem(codePrefix + id, value ? '1' : '0'); }
+    catch { codeMemory.set(id, value); }
+  }
+  function updateMarks() {
+    const panel = document.querySelector('.redeem');
+    if (!panel) return;
+    let left = 0, soon = 0;
+    for (const row of panel.querySelectorAll('.redeem-row')) {
+      const copied = readCode(row.dataset.key);
+      row.querySelector('.copied').hidden = !copied;
+      if (!copied) {
+        left++;
+        if (row.classList.contains('soon')) soon++;
+      }
+    }
+    panel.querySelector('.remaining').textContent = left ? left + ' 条未复制' : '已全部复制';
+    const urgent = panel.querySelector('.urgent');
+    urgent.hidden = !soon;
+    urgent.textContent = soon + ' 条即将到期';
+  }
+  async function copyCode(event) {
+    const row = event.currentTarget.closest('.redeem-row');
+    const value = row.querySelector('code');
+    const error = row.querySelector('.copy-error');
+    const feedback = row.closest('.redeem').querySelector('.copy-feedback');
+    error.hidden = true;
+    try {
+      await navigator.clipboard.writeText(value.textContent);
+    } catch {
+      error.hidden = false;
+      feedback.textContent = error.textContent;
+      if (row.isConnected) window.getSelection()?.selectAllChildren(value);
+      return;
+    }
+    rememberCode(row.dataset.key, true);
+    updateMarks();
+    const mark = row.querySelector('.copied');
+    feedback.textContent = value.textContent + ' 复制成功';
+    mark.textContent = '✓ 复制成功';
+    clearTimeout(mark.timer);
+    mark.timer = setTimeout(() => { mark.textContent = '✓ 已复制'; }, 1100);
+  }
+  function initCodes() {
+    const panel = document.querySelector('.redeem');
+    if (!panel) return;
+    panel.open = readCode('open');
+    panel.ontoggle = () => {
+      if (panel.isConnected) rememberCode('open', panel.open);
+    };
+    for (const button of panel.querySelectorAll('.copy-code')) {
+      button.hidden = false;
+      button.onclick = copyCode;
+    }
+    updateMarks();
+  }
+  initCodes();
+  window.addEventListener('storage', event => {
+    if (!event.key || event.key.startsWith(codePrefix)) updateMarks();
+  });
+
   // Only request a new timeline at a time boundary. A sleeping tab catches up on return.
   function scheduleRefresh(seconds) {
     clearTimeout(refreshTimer);
@@ -101,6 +169,7 @@
         }
       }
       results.replaceWith(fresh);
+      initCodes();
       scheduleRefresh(Number(fresh.dataset.refreshAfter));
       document.querySelector('header p').textContent = page.querySelector('header p').textContent;
       if (remember) save();

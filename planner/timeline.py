@@ -3,12 +3,13 @@ from datetime import date, datetime, time, timedelta
 from itertools import groupby
 
 from django.conf import settings
+from django.db.models import F, Min, Q
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from .models import Game, Kind, Tag
+from .models import Game, Kind, RedeemCode, Tag
 from .public import game_scope, ordered, overlapping, public_link, published_events
 
 
@@ -24,10 +25,32 @@ def relative(days):
     return {0: "今天", 1: "明天", 2: "后天"}.get(days, f"{days} 天后")
 
 
-def refresh_delay(now, events):
+def available_codes(now, games, selected):
+    # Only game selection applies. Never include future codes or sources in public HTML.
+    published = RedeemCode.objects.filter(status=RedeemCode.Status.PUBLISHED)
+    if selected:
+        published = published.filter(game_id__in=selected)
+    next_change = published.filter(starts_at__gt=now).aggregate(start=Min("starts_at"))["start"]
+    codes = list(published.filter(
+        Q(starts_at=None) | Q(starts_at__lte=now), Q(expires_at=None) | Q(expires_at__gt=now),
+    ).defer("source").order_by(F("expires_at").asc(nulls_last=True), "-created_at", "-pk"))
+    for code in codes:
+        code.game = games[code.game_id]
+        if code.expires_at:
+            warning = code.expires_at - timedelta(hours=24)
+            code.soon = warning < now
+            change = code.expires_at if code.soon else warning
+            if next_change is None or change < next_change:
+                next_change = change
+    return codes, next_change
+
+
+def refresh_delay(now, events, code_change=None):
     """Seconds to the next visible change, using the server's Beijing clock."""
     today = now.date()
     target = datetime.combine(today + timedelta(days=1), time.min, now.tzinfo)
+    if code_change:
+        target = min(target, code_change)
     for event in events:
         for day, clock in ((event.day, event.clock), (event.finish_day, event.finish_clock)):
             if day == today and clock is not None and clock >= now.time():
@@ -116,11 +139,12 @@ def timeline(request):
     future["days"] = "all"
     for key in ("start", "end"):
         future.pop(key, None)
+    codes, code_change = available_codes(now, by_id, selected)
     return render(request, "planner/timeline.html", {
         "past": past, "custom": custom, "range_error": error,
         "start": start if custom else today - timedelta(days=41), "end": end,
         "caption": "今天及以前" if past else "所选日期" if custom else "今天及以后",
-        "refresh_after": refresh_delay(now, events),
+        "codes": codes, "refresh_after": refresh_delay(now, events, code_change),
         "future_query": future.urlencode(),
         "site": settings.SITE, "today": now.date(), "games": games, "selected": selected,
         "kinds": kinds, "selected_types": selected_types, "tags": tags, "tag": tag, "official": official,

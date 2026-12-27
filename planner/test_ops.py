@@ -35,7 +35,7 @@ class IsolatedOps(TestCase):
 class RequestTests(IsolatedOps):
     def test_private_admin(self):
         with self.settings(PRIVATE_ADMIN=True, ALLOWED_HOSTS=["example.org", "127.0.0.1"]):
-            for path in ("admin/", "admin/login/", "admin/stats/", "admin/setup/"):
+            for path in ("admin/", "admin/login/", "admin/stats/", "admin/setup/", "admin/codes/"):
                 self.assertEqual(self.client.get(ROOT + path, HTTP_HOST="example.org").status_code, 404)
             self.assertEqual(self.client.get(ROOT, HTTP_HOST="example.org").status_code, 200)
             self.assertEqual(self.client.get(STATS_URL, HTTP_HOST="127.0.0.1:18742").status_code, 302)
@@ -134,9 +134,24 @@ class BackupTests(IsolatedOps):
         self.now = timezone.make_aware(datetime(2030, 1, 1, 4))
         self.planner = self.data / PLANNER
         with closing(sqlite3.connect(self.planner)) as db, db:
-            for name in ("django_migrations", "auth_user", "planner_event", "planner_changebatch"):
+            db.execute("CREATE TABLE django_migrations (app TEXT, name TEXT)")
+            for name in ("auth_user", "planner_event", "planner_changebatch"):
                 db.execute(f"CREATE TABLE {name} (id INTEGER PRIMARY KEY)")
             db.execute("INSERT INTO planner_event VALUES (42)")
+
+    def test_redeem_codes_required_only_after_migration(self):
+        with closing(sqlite3.connect(self.planner)) as db, db:
+            db.execute("INSERT INTO django_migrations VALUES ('planner', '0006_redeem_code')")
+        with self.assertRaisesMessage(CommandError, "缺少兑换码表"):
+            snapshot(self.now)
+        with closing(sqlite3.connect(self.planner)) as db, db:
+            db.execute("CREATE TABLE planner_redeemcode (code TEXT)")
+            db.execute("INSERT INTO planner_redeemcode VALUES ('DEMO')")
+        backup = snapshot(self.now)
+        restored = self.data / "restored"
+        call_command("restore_copy", backup, restored, stdout=StringIO())
+        with closing(sqlite3.connect(restored / PLANNER)) as db:
+            self.assertEqual(db.execute("SELECT code FROM planner_redeemcode").fetchall(), [("DEMO",)])
 
     def test_daily_once_and_catchup(self):
         with patch("django.utils.timezone.localtime", return_value=self.now - timedelta(minutes=1)):

@@ -29,6 +29,11 @@ def checked_copy(source, target):
         tables = {row[0] for row in copy.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not REQUIRED[target.name] <= tables:
             raise CommandError(f"{target.name} 缺少必要的数据表。")
+        # Older snapshots must remain restorable before running migrate.
+        if target.name == PLANNER and "planner_redeemcode" not in tables and copy.execute(
+            "SELECT 1 FROM django_migrations WHERE app='planner' AND name='0006_redeem_code'"
+        ).fetchone():
+            raise CommandError("排期库缺少兑换码表。")
         if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise CommandError(f"{target.name} 完整性校验失败。")
         if copy.execute("PRAGMA foreign_key_check").fetchone():

@@ -1,4 +1,19 @@
 (() => {
+  const add = document.querySelector('#code-add');
+  if (add) {
+    const count = document.querySelector('#id_codes-TOTAL_FORMS');
+    const max = Number(document.querySelector('#id_codes-MAX_NUM_FORMS').value);
+    const rows = document.querySelector('#code-rows');
+    add.hidden = Number(count.value) >= max;
+    add.onclick = () => {
+      const template = document.querySelector('#code-empty');
+      const index = rows.children.length;
+      rows.insertAdjacentHTML('beforeend', template.innerHTML.replaceAll('__prefix__', String(index)));
+      count.value = index + 1;
+      add.hidden = Number(count.value) >= max;
+      rows.lastElementChild.querySelector('input').focus();
+    };
+  }
   const form = document.querySelector('#plan');
   if (!form) return;
   const field = name => form.elements.namedItem(name);

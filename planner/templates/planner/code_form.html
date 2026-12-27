@@ -1,0 +1,30 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row"><a href="{% url 'codes' %}{% querystring %}">‹ 兑换码管理</a><span class="sub">北京时间</span></div>
+<div class="row"><h1>{{ heading }}</h1>
+  {% if instance %}<small>创建于 {{ instance.created_at|date:"Y-m-d H:i" }} · 更新于 {{ instance.updated_at|date:"Y-m-d H:i" }}</small>{% endif %}
+</div>
+<form method="post">
+  {% csrf_token %}
+  {% if instance %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+  <section class="box">
+    <h2>{% if instance %}发布设置{% else %}本批次共用设置{% endif %}</h2>
+    <p>生效日期留空则发布后立即展示，失效日期留空则持续展示至下架。只填日期时，从生效日零点起展示至失效日结束。</p>
+    {{ form.non_field_errors }}
+    <div class="fields">{% for field in form %}<div>{{ field.as_field_group }}</div>{% endfor %}</div>
+  </section>
+  <section class="box">
+    <h2>兑换码与奖励</h2>
+    <p>{% if instance %}修改游戏或兑换码会重置该条目的已复制标记。{% else %}每行一个兑换码，首行必填，其余空行会跳过。每批最多 {{ limit }} 条。{% endif %}兑换内容可以稍后补充。</p>
+    {{ rows.management_form }}{{ rows.non_form_errors }}
+    <div id="code-rows">
+      {% for row in rows %}<div class="fields">{{ row.as_div }}</div>{% endfor %}
+    </div>
+    {% if not instance %}
+      <template id="code-empty"><div class="fields">{{ rows.empty_form.as_div }}</div></template>
+      <button id="code-add" type="button" hidden>＋ 添加一行</button>
+    {% endif %}
+  </section>
+  <section class="row"><button class="primary">{% if instance %}保存修改{% else %}保存本批次{% endif %}</button><a href="{% url 'codes' %}{% querystring %}">取消</a></section>
+</form>
+{% endblock %}

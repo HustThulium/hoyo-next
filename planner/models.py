@@ -1,6 +1,10 @@
+import uuid
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Named(models.Model):
@@ -17,6 +21,40 @@ class Named(models.Model):
 class Game(Named):
     class Meta(Named.Meta):
         verbose_name = verbose_name_plural = "游戏"
+
+
+class RedeemCode(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "草稿"
+        PUBLISHED = "published", "已发布"
+        WITHDRAWN = "withdrawn", "已下架"
+
+    game = models.ForeignKey(Game, models.PROTECT)
+    code = models.CharField(max_length=100)
+    reward = models.CharField(max_length=300, blank=True)
+    restrictions = models.CharField(max_length=200, blank=True)
+    source = models.CharField(max_length=500, blank=True)
+    status = models.CharField(max_length=12, choices=Status, default=Status.DRAFT)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    # Exclusive boundary. A date-only expiry is stored as the next local midnight.
+    expires_at = models.DateTimeField(null=True, blank=True)
+    date_only = models.BooleanField(default=False)
+    copy_key = models.UUIDField(default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def expiry_day(self):
+        if self.expires_at:
+            day = timezone.localdate(self.expires_at)
+            return day - timedelta(days=1) if self.date_only else day
+
+    class Meta:
+        verbose_name = verbose_name_plural = "兑换码"
+        constraints = [
+            models.UniqueConstraint(fields=["game", "code"], name="game_redeem_code"),
+            models.CheckConstraint(condition=Q(expires_at__gt=models.F("starts_at")), name="code_time_order"),
+        ]
 
 
 class Kind(Named):

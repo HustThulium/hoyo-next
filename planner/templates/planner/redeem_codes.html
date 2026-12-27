@@ -1,0 +1,29 @@
+<details class="redeem">
+  <summary>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8C12 5 10 3 8 3a2.5 2.5 0 0 0 0 5h8a2.5 2.5 0 0 0 0-5c-2 0-4 2-4 5Z"/></svg>
+    兑换码 <span>{{ codes|length }}</span>
+    <small class="remaining"></small><small class="urgent" hidden></small><i class="arrow"></i>
+  </summary>
+  {% for item in codes %}
+  <div class="redeem-row{% if item.soon %} soon{% endif %}" data-key="{{ item.copy_key.hex }}">
+    <span class="redeem-game">{% include "planner/icon.html" with game=item.game %}{% if item.game.name == "崩坏：星穹铁道" %}星穹铁道{% else %}{{ item.game }}{% endif %}</span>
+    <div class="redeem-info">
+      <code>{{ item.code }}</code>
+      {% if item.reward or item.restrictions %}<small>{{ item.reward }}{% if item.reward and item.restrictions %} · {% endif %}{{ item.restrictions }}</small>{% endif %}
+    </div>
+    <small class="expiry">
+      {% if item.expires_at %}
+        {% with day=item.expiry_day %}
+          {% if day == today %}今天{% else %}{% if day.year != today.year %}{{ day|date:"Y年" }}<wbr>{% endif %}{{ day|date:"n月j日" }}{% endif %}{% if not item.date_only %} {{ item.expires_at|date:"H:i" }} {% endif %}到期
+        {% endwith %}
+      {% else %}有效期未知{% endif %}
+    </small>
+    <span class="copied" hidden>✓ 已复制</span>
+    <button class="copy-code" type="button" aria-label="复制 {{ item.game }} 兑换码 {{ item.code }}" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H5a2 2 0 0 0-2 2v10h2"/></svg>复制
+    </button>
+    <small class="copy-error" hidden>自动复制失败，请手动复制上方兑换码。</small>
+  </div>
+  {% endfor %}
+  <div class="copy-feedback" role="status"></div>
+</details>

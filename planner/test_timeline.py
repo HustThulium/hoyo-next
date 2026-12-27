@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import End, Event, Game, Kind, Tag
+from .models import End, Event, Game, Kind, RedeemCode, Tag
 from .schedule import move_to_bin
 
 
@@ -253,13 +253,15 @@ class TimelineTests(TestCase):
         event.save()
         self.assertNotContains(self.page(), "本期卡池")
 
-    def test_queries_do_not_scale_per_event(self):
+    def test_queries_do_not_scale_per_event_or_code(self):
         self.event("第一条")
-        with self.assertNumQueries(5):
+        # Five schedule queries, next code activation and the current code list.
+        with self.assertNumQueries(7):
             self.page()
         for i in range(12):
             self.event(f"额外事件{i}", game=i%5)
-        with self.assertNumQueries(5):
+            RedeemCode.objects.create(game=self.games[i%5], code=f"TEST{i}", status="published")
+        with self.assertNumQueries(7):
             self.page()
 
     def test_history_windows_and_tags(self):
@@ -300,7 +302,9 @@ class TimelineTests(TestCase):
         page = self.page()
         self.assertContains(page, '<dialog id="changelog"', count=1)
         self.assertContains(page, 'aria-controls="changelog"')
-        self.assertContains(page, '<strong>v1.2.0</strong> <span>最新</span>', count=1)
+        self.assertContains(page, '<strong>v1.3.0</strong> <span>最新</span>', count=1)
+        self.assertNotContains(page, "v1.2.0")
+        self.assertNotContains(page, "按最新模板批量修正")
         self.assertContains(page, "v1.1.1", count=1)
         self.assertContains(page, "v1.1.0", count=1)
         self.assertNotContains(page, "/changelog/")

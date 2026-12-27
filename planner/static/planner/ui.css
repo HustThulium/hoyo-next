@@ -153,6 +153,16 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
 .history-detail .diff{grid-template-columns:1fr 2fr}
 .history-detail em{font-style:normal;color:var(--accent)}
 .history-detail .diff div+div{margin-top:5px}
+.code-filter select{width:auto;margin:0;font-size:14px}
+.code-admin.box{padding-block:8px}
+.code-item{display:grid;grid-template-columns:minmax(0,1fr) 190px auto;align-items:center;gap:12px;padding:13px 0;overflow-wrap:anywhere}
+.code-item+.code-item{border-top:1px solid var(--line)}
+.code-item .badge.active{color:var(--green)}
+.code-item .badge.expired{color:#ffa4a7}
+.code-item strong{font-family:Consolas,monospace}
+.code-item small{margin-top:3px}
+.code-item form{justify-self:end}
+#code-rows .fields{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 @media(max-width:930px){
   .entry{grid-template-columns:22px minmax(0,1fr) 144px 112px;gap:4px 8px;padding:10px 12px}
   .pick{grid-column:1;grid-row:1/3}
@@ -171,6 +181,10 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
   .group-label{padding-left:42px}
 }
 @media(max-width:680px){
+  .code-item{grid-template-columns:1fr auto;gap:8px}
+  .code-item>div:first-child{grid-column:1/-1}
+  #code-rows .fields{grid-template-columns:1fr}
+  #code-rows .fields+.fields{border-top:1px solid var(--line);padding-top:12px}
   .compare-row{grid-template-columns:1fr auto;padding:10px 14px;gap:3px 8px}
   .compare-row strong{grid-row:1;grid-column:1}
   .compare-row span:last-child{grid-column:2;grid-row:1/3}

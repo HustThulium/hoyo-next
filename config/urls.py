@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 from django.views.generic import RedirectView
 
-from planner import metrics, views
+from planner import codes, metrics, views
 from planner.api import api, docs
 from planner.timeline import timeline
 
@@ -10,6 +10,10 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="timeline", query_string=True)),
     path("hoyo_next/", timeline, name="timeline"),
     path("hoyo_next/admin/", views.board, name="board"),
+    path("hoyo_next/admin/codes/", codes.listing, name="codes"),
+    path("hoyo_next/admin/codes/new/", codes.edit, name="code_new"),
+    path("hoyo_next/admin/codes/<int:pk>/", codes.edit, name="code_edit"),
+    path("hoyo_next/admin/codes/<int:pk>/status/", codes.change_status, name="code_status"),
     path("hoyo_next/admin/stats/", metrics.dashboard, name="stats"),
     path("hoyo_next/admin/status/<int:game_id>/", views.status, name="status"),
     path("hoyo_next/admin/status/shared/", views.status, {"game_id": None}, name="shared_status"),

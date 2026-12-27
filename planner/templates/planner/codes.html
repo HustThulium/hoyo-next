@@ -1,0 +1,41 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row">
+  <h1>{{ heading }}</h1><span class="sub">{{ page.paginator.count }} 条</span>
+  <a class="button primary push" href="{% url 'code_new' %}{% if game %}?game={{ game.pk }}{% endif %}">新增兑换码</a>
+</div>
+<p>按创建时间倒序排列。发布后仅在有效期内展示，时间均为北京时间。</p>
+<form class="row code-filter" method="get">
+  <select name="game" aria-label="游戏"><option value="">全部游戏</option>
+    {% for g in games %}<option value="{{ g.pk }}"{% if g == game %} selected{% endif %}>{{ g }}</option>{% endfor %}
+  </select>
+  <select name="phase" aria-label="有效状态"><option value="">全部状态</option>
+    {% for value,name in phases.items %}<option value="{{ value }}"{% if value == phase %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <button>筛选</button><a href="{% url 'codes' %}">重置</a>
+</form>
+<section class="box code-admin">
+{% for item in page %}
+  <div class="code-item">
+    <div><strong>{{ item.code }}</strong><small>{{ item.game }}{% if item.reward %} · {{ item.reward }}{% endif %}</small>
+      {% if item.restrictions %}<small>{{ item.restrictions }}</small>{% endif %}</div>
+    <div><span class="badge {{ item.phase }}">{{ item.label }}</span>
+      {% if item.starts_at %}<small>{{ item.starts_at|date:"Y-m-d H:i" }} 生效</small>{% endif %}
+      <small>{% if item.expires_at %}{{ item.expiry_day|date:"Y-m-d" }}{% if not item.date_only %} {{ item.expires_at|date:"H:i" }}{% endif %} 到期{% else %}有效期未知{% endif %}</small>
+    </div>
+    <form class="row" method="post" action="{% url 'code_status' item.pk %}{% querystring %}">{% csrf_token %}
+      <input type="hidden" name="revision" value="{{ item.updated_at.isoformat }}">
+      <a href="{% url 'code_edit' item.pk %}{% querystring %}">编辑</a>
+      {% if item.status == 'published' %}<button>下架</button>{% elif not item.expires_at or item.expires_at > now %}<button>发布</button>{% endif %}
+    </form>
+  </div>
+{% empty %}
+  暂无符合条件的兑换码。
+{% endfor %}
+</section>
+{% if page.has_other_pages %}<section class="row">
+  {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">上一页</a>{% endif %}
+  {{ page.number }} / {{ page.paginator.num_pages }}
+  {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">下一页</a>{% endif %}
+</section>{% endif %}
+{% endblock %}
