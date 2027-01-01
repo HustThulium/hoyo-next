@@ -104,6 +104,113 @@
     if (!event.key || event.key.startsWith(codePrefix)) updateMarks();
   });
 
+  // Keep the editor outside the results so timed refreshes preserve drafts.
+  const feedback = document.querySelector('#feedback');
+  function initFeedbackLinks() {
+    if (!feedback.showModal) return;
+    for (const node of document.querySelectorAll('#open-feedback, .correct, .code-note')) node.hidden = false;
+  }
+  if (feedback.showModal) {
+    const editor = feedback.querySelector('form');
+    const fields = editor.elements;
+    const message = fields.message;
+    const target = fields.namedItem('target');
+    const submit = editor.querySelector('[type=submit]');
+    const error = editor.querySelector('.feedback-error');
+    const count = editor.querySelector('#char-count');
+    const sent = feedback.querySelector('.feedback-sent');
+    const fieldset = editor.querySelector('fieldset');
+
+    function addTargets(label, selector, describe, identify) {
+      const rows = document.querySelectorAll('#results ' + selector);
+      if (!rows.length) return;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const row of rows) group.append(new Option(describe(row), identify(row)));
+      target.append(group);
+    }
+    function targets(selected) {
+      target.replaceChildren(new Option('不关联条目', ''));
+      addTargets('兑换码', '.redeem-row',
+        row => row.querySelector('.code-game').textContent + ' · ' + row.querySelector('code').textContent,
+        row => 'code:' + row.dataset.key);
+      addTargets('排期事件', '.event',
+        row => [row.dataset.start, row.querySelector('.event-game').textContent,
+                row.querySelector('strong').textContent].join(' · '),
+        row => 'event:' + row.dataset.event);
+      target.value = selected;
+      if (target.selectedIndex < 0) target.value = '';
+    }
+    function updateForm() {
+      const correction = fields.kind.value === 'correction';
+      editor.querySelector('.feedback-target').hidden = !correction;
+      editor.querySelector('label[for=message]').textContent = correction ? '错误说明' : '留言内容';
+      message.placeholder = correction ? '哪里有误？如果知道正确的内容，也请一起告诉我。' : '有哪些建议，或想说的话？';
+      submit.textContent = correction ? '提交纠错' : '提交反馈';
+      // Count Unicode code points, matching the server even for emoji.
+      const length = Array.from(message.value).length;
+      count.textContent = length + ' / 2000';
+      count.classList.toggle('over', length > 2000);
+      submit.disabled = !message.value.trim() || length > 2000;
+      error.textContent = length > 2000 ? '内容超过 2000 字，请删减后再提交。' : '';
+    }
+    editor.oninput = updateForm;
+    document.addEventListener('click', event => {
+      const button = event.target.closest('#open-feedback, .correct');
+      if (!button) return;
+      if (!message.value) editor.reset();
+      const row = button.closest('.event');
+      const codes = button.closest('.redeem')?.querySelectorAll('.redeem-row');
+      if (row || codes) fields.kind.value = 'correction';
+      let selected = target.value;
+      if (row) selected = 'event:' + row.dataset.event;
+      if (codes) selected = codes.length === 1 ? 'code:' + codes[0].dataset.key : '';
+      targets(selected);
+      updateForm();
+      sent.hidden = true;
+      editor.hidden = false;
+      feedback.showModal();
+      if (codes && !selected) target.focus();
+      else if (row || codes) message.focus();
+      else editor.querySelector(':checked').focus();
+    });
+    feedback.querySelector('.close').onclick = sent.querySelector('button').onclick = () => feedback.close();
+    feedback.oncancel = event => { if (fieldset.disabled) event.preventDefault(); };
+    editor.onsubmit = async event => {
+      event.preventDefault();
+      if (fieldset.disabled || submit.disabled) return;
+      const kind = fields.kind.value;
+      const data = {kind, message:message.value, target:kind === 'correction' ? target.value : ''};
+      const close = feedback.querySelector('.close');
+      fieldset.disabled = close.disabled = true;
+      error.textContent = '';
+      submit.textContent = '提交中…';
+      try {
+        const res = await fetch(editor.action, {
+          method:'POST', credentials:'omit', mode:'same-origin',
+          headers:{'Content-Type':'application/json', 'X-HoYo-Feedback':'1'},
+          body:JSON.stringify(data), signal:AbortSignal.timeout(15000)
+        });
+        const result = await res.json();
+        if (res.status !== 201 || !result.ok) {
+          if (res.status === 409) targets('');
+          error.textContent = result.detail || '提交失败，请稍后重试。';
+          return;
+        }
+        editor.reset();
+        editor.hidden = true;
+        sent.hidden = false;
+        sent.querySelector('button').focus();
+      } catch {
+        error.textContent = '未能确认提交结果，请稍后重试。';
+      } finally {
+        fieldset.disabled = close.disabled = false;
+        submit.textContent = kind === 'correction' ? '提交纠错' : '提交反馈';
+      }
+    };
+  }
+  initFeedbackLinks();
+
   // Only request a new timeline at a time boundary. A sleeping tab catches up on return.
   function scheduleRefresh(seconds) {
     clearTimeout(refreshTimer);
@@ -170,6 +277,7 @@
       }
       results.replaceWith(fresh);
       initCodes();
+      initFeedbackLinks();
       scheduleRefresh(Number(fresh.dataset.refreshAfter));
       document.querySelector('header p').textContent = page.querySelector('header p').textContent;
       if (remember) save();

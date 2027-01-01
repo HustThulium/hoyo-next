@@ -190,3 +190,27 @@ class Event(models.Model):
             raise ValidationError("手动指定结束时刻时也需要填写结束日期。")
         if self.end_mode in (End.RELEASE, End.NEXT) and not self.rule_id:
             raise ValidationError("版本相对结束时间只适用于版本关联事件。")
+
+
+class Feedback(models.Model):
+    class Kind(models.TextChoices):
+        CORRECTION = "correction", "纠错"
+        MESSAGE = "message", "反馈"
+
+    kind = models.CharField(max_length=10, choices=Kind)
+    message = models.TextField(max_length=2000)
+    event = models.ForeignKey(Event, models.SET_NULL, null=True, blank=True)
+    code = models.ForeignKey(RedeemCode, models.SET_NULL, null=True, blank=True)
+    # Keep the public description the visitor saw, even after edits or withdrawal.
+    target_label = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    handled = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(event=None, code=None) |
+                           Q(kind="correction") & (Q(event=None) | Q(code=None))),
+                name="single_correction_target",
+            ),
+        ]

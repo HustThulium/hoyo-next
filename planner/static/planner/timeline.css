@@ -24,16 +24,36 @@ nav a,#updates{color:#dadadb;padding:10px;border-radius:8px;font-weight:550}
 nav a:hover,#updates:hover{background:var(--hover);text-decoration:none}
 #updates{position:relative;background:none;border:0;margin-left:auto}
 #updates.unread:after{content:"";position:absolute;right:1px;top:7px;width:7px;height:7px;border-radius:50%;background:#ff646e}
-#changelog{background:var(--surface);color:var(--text);width:min(460px,92vw);max-height:82dvh;border:1px solid var(--edge);border-radius:16px;padding:0 22px;overscroll-behavior:contain}
-#changelog::backdrop{background:#090b12aa}
-#changelog form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--surface);padding:14px 0}
-#changelog button{font-size:22px;line-height:1;padding:6px 10px}
+#changelog,#feedback{background:var(--surface);color:var(--text);width:min(460px,92vw);max-height:88dvh;border:1px solid var(--edge);border-radius:16px;padding:0 22px;overscroll-behavior:contain}
+dialog::backdrop{background:#090b12aa}
+#changelog form,.dialog-heading{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--surface);padding:14px 0;z-index:1}
+#changelog button,#feedback .close{font-size:22px;line-height:1;padding:6px 10px}
 #changelog section{padding:16px 0;border-top:1px solid var(--edge);line-height:1.7}
 #changelog span{color:var(--green);font-size:13px}
 #changelog strong{color:var(--accent);margin-right:6px}
 #changelog ul,#changelog p{color:#d5d6dd;font-size:14px;margin:6px 0 0}
 #changelog ul{padding-left:20px}
 #changelog li::marker{color:var(--accent)}
+#feedback{width:min(490px,94vw);padding-bottom:22px}
+#feedback fieldset{padding:0;border:0;margin:0;min-width:0}
+.feedback-kind{display:flex;gap:4px;padding:4px;border-radius:10px;background:var(--bg)}
+.feedback-kind label{flex:1;justify-content:center;border-radius:7px;padding:8px;position:relative;color:var(--muted)}
+.feedback-kind input{position:absolute;opacity:0;width:1px;height:1px}
+.feedback-kind label:has(:focus-visible){outline:2px solid var(--accent)}
+.feedback-kind label:has(:checked){background:#383f59;color:#e0e6ff;font-weight:600}
+.feedback-target,.feedback-caption,.feedback-actions{margin-top:16px}
+.feedback-caption,.feedback-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#feedback select,#feedback textarea{display:block;max-width:none;width:100%;background:var(--bg);border-radius:8px;border:1px solid #484952;color:inherit;padding:9px;margin-top:7px;font:inherit}
+#feedback select{height:42px;text-overflow:ellipsis}
+#feedback textarea{resize:vertical;line-height:1.6;min-height:88px}
+#feedback button:disabled{opacity:.55;cursor:default}
+#feedback [type=submit],.feedback-sent button{background:var(--accent);color:#202337;white-space:nowrap;font-weight:600}
+.feedback-error,.over{color:#ffacac}
+.feedback-error:not(:empty){margin-top:10px}
+.feedback-sent{text-align:center;padding:20px 0}
+.feedback-sent strong{font-size:18px;color:var(--green)}
+.feedback-sent p{margin:6px 0 22px}
+.feedback-sent button{margin:auto}
 nav svg{width:20px;height:20px}
 .brand{letter-spacing:.075em;font-weight:750;color:#eee}
 .brand b{color:var(--accent)}
@@ -42,7 +62,9 @@ header{justify-content:space-between;margin-bottom:24px}
 h1{font-size:32px;letter-spacing:1px}
 header p,.caption span,small,.meta,.timeline-note{font-size:13px;color:var(--muted)}
 header p{margin-top:4px}
-#copy{font-size:14px;color:var(--accent);min-height:40px;justify-content:center;min-width:110px}
+.timeline-actions{display:flex;gap:8px}
+.timeline-actions button{font-size:14px;color:var(--accent);min-height:40px;justify-content:center;min-width:110px}
+#open-feedback{color:#d6d7e0}
 #share-link{width:100%;margin-bottom:14px}
 form{font-size:14px}
 .filters,.meta{flex-wrap:wrap}
@@ -93,6 +115,10 @@ summary::-webkit-details-marker{display:none}
 .copy-code:hover{border-color:var(--accent)}
 .copy-code svg{width:15px;height:15px}
 .copy-error{grid-column:1/-1}
+.code-note{font-size:13px;color:var(--muted);padding:5px 18px;border-top:1px solid var(--edge)}
+.correct{display:inline-flex;justify-self:start;border:0;background:none;color:var(--accent);padding:5px 0}
+.code-note .correct{padding-inline:3px}
+.correct:hover{background:none;text-decoration:underline}
 .copy-feedback{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(pointer:coarse){.copy-code{min-height:44px}}
 .ongoing>summary i:first-child{background:var(--green);border-radius:50%;width:8px;height:8px;margin:0 4px}
@@ -124,7 +150,10 @@ summary:focus-visible{outline-offset:-3px}
 .meta,.cast{grid-column:1/-1}
 .meta{gap:6px}
 .tag{border-radius:4px;background:#3c4053;color:#cad3ff;padding:1px 6px;font-size:12px}
-.cast{color:#dedfeb;font-size:14px}
+/* Clip the divider before the first name on each wrapped line. */
+.cast{display:flex;flex-wrap:wrap;column-gap:1.25em;overflow:hidden;color:#dedfeb;font-size:14px}
+.cast>span{position:relative;max-width:100%}
+.cast>span+span:before{content:"";position:absolute;left:-.625em;top:.25em;height:1em;border-left:1px solid #888b9c}
 .when{font-size:16px;font-weight:550;text-align:right;margin-right:10px}
 .when span{white-space:nowrap}
 .state{grid-column:4;color:#f2c387;font-size:13px;gap:5px;justify-self:start}
@@ -200,12 +229,18 @@ details[open]>summary>.arrow{transform:rotate(225deg);margin-top:4px}
   .ongoing>summary small{font-size:12px;margin-right:6px}
   .ongoing .when{max-width:90px;font-size:12px}
 }
-@media(max-width:520px){.prefix{display:none}}
+@media(max-width:520px){
+  .prefix{display:none}
+  header{flex-direction:column;align-items:stretch;gap:12px}
+  .timeline-actions button{flex:1;font-size:13px}
+  #feedback{padding-inline:14px}
+  #feedback textarea,#feedback select{font-size:16px}
+  #feedback small,.code-note{font-size:12px}
+  .code-note{padding-inline:10px}
+  .feedback-target label{flex-wrap:wrap;gap:2px 6px}
+}
 @media(max-width:400px){
-  header{position:relative;display:block}
-  header p{margin-top:8px}
   h1.brand{font-size:21px;letter-spacing:.04em}
-  #copy{position:absolute;top:0;right:0;min-height:32px;min-width:0;padding:5px 8px;gap:4px;font-size:13px}
   .ongoing .when{max-width:78px;text-wrap:balance}
 }
 @media(max-width:360px){

@@ -22,12 +22,12 @@ def client_address(request):
     return peer
 
 
-def consume(address, limit):
+def consume(address, limit, *, scope="api-rate"):
     # Separate store so request counters never take a write lock on the planner.
     # The atomic increment is shared by all workers using the same volume.
     now = int(time.time())
     window = now // 60
-    key = salted_hmac("api-rate", f"{window}:{address}", algorithm="sha256").hexdigest()
+    key = salted_hmac(scope, f"{window}:{address}", algorithm="sha256").hexdigest()
     with closing(sqlite3.connect(settings.API_RATE_FILE, timeout=2)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS hits (client TEXT PRIMARY KEY, minute INTEGER, n INTEGER)")
         db.execute("CREATE INDEX IF NOT EXISTS hits_minute ON hits(minute)")

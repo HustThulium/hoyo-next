@@ -1,14 +1,14 @@
-<details class="event" data-event="{{ e.pk }}">
+<details class="event" data-event="{{ e.pk }}" data-start="{{ e.day|date:'Y-m-d' }}{% if e.clock %} {{ e.clock|time:'H:i' }}{% endif %}">
   <summary>
     {% include "planner/icon.html" with game=e.game %}
     <span class="content">
       <span class="kind kind-{{ e.kind.code }}">
         {% include "planner/kind_icon.html" with kind=e.kind %}{{ e.kind }}</span>
       <strong>{{ e.title }}</strong>
-      <span class="meta">{{ e.game|default:"通用事件" }}
+      <span class="meta"><span class="event-game">{{ e.game|default:"通用事件" }}</span>
         {% for t in e.tags.all %}<span class="tag">{{ t.name }}</span>{% endfor %}
       </span>
-      {% if e.characters %}<span class="cast">{{ e.characters|join:" · " }}</span>{% endif %}
+      {% if e.characters %}<span class="cast" role="list" aria-label="角色">{% for name in e.characters %}<span role="listitem">{{ name }}</span>{% endfor %}</span>{% endif %}
     </span>
     {% if ongoing and e.finish_day %}<span class="when"><span>{{ e.finish_day|date:"n月j日" }}</span> <span>{{ e.finish_clock|time:"H:i" }} 结束</span></span>
     {% elif ongoing and e.auto_end %}<span class="when">结束待定</span>
@@ -21,5 +21,6 @@
   <div class="info">
     <span>{{ e.day|date:"Y年n月j日" }}{% if e.clock %} {{ e.clock|time:"H:i" }}{% endif %}{% if e.finish_day %} 至 {{ e.finish_day|date:"Y年n月j日" }}{% if e.finish_clock %} {{ e.finish_clock|time:"H:i" }}{% endif %}{% elif e.auto_end %} · 结束待定{% endif %}</span>
     <span>{% if e.official %}已确认{% else %}个人预测，具体安排以官方消息为准{% endif %}{% if e.public_link %} · <a href="{{ e.public_link }}" rel="noopener noreferrer" target="_blank">查看公告 ↗</a>{% endif %}</span>
+    <button type="button" class="correct" aria-haspopup="dialog" hidden>纠错此日程</button>
   </div>
 </details>

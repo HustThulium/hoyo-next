@@ -24,7 +24,7 @@ from django.views.decorators.http import require_POST
 from . import history, schedule
 from .forms import (BulkForm, EventForm, ExtendForm, GenerateForm, MergeForm, ReleasesForm,
                     copy_initial, increment_version)
-from .models import ChangeBatch, End, Event, Game, Kind, Rule, Tag
+from .models import ChangeBatch, End, Event, Feedback, Game, Kind, Rule, Tag
 
 
 def needs_setup():
@@ -52,6 +52,14 @@ def staff(view):
     def wrapper(request, *args, **kwargs):
         if needs_setup():
             return redirect("setup")
+        request.pending_feedback = Feedback.objects.filter(handled=False).count
+        route = request.resolver_match.url_name
+        if route in ("code_new", "code_edit", "codes"):
+            request.workspace = "codes"
+        elif route in ("inbox", "stats"):
+            request.workspace = route
+        else:
+            request.workspace = "board"
         return staff_member_required(view)(request, *args, **kwargs)
     return wrapper
 

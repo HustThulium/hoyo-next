@@ -1,0 +1,46 @@
+{% extends "planner/base.html" %}
+{% block content %}
+<div class="row">
+  <h1>{{ heading }}</h1><span class="sub">{{ page.paginator.count }} 条 · 北京时间</span>
+</div>
+<form class="row code-filter inbox-filter" method="get">
+  <select name="kind" aria-label="留言类型"><option value="">全部类型</option>
+    {% for value,name in kinds %}<option value="{{ value }}"{% if value == kind %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <select name="state" aria-label="处理状态"><option value="">全部状态</option>
+    <option value="open"{% if state == 'open' %} selected{% endif %}>待处理</option>
+    <option value="done"{% if state == 'done' %} selected{% endif %}>已处理</option>
+  </select>
+  <button>筛选</button><a href="{% url 'inbox' %}">重置</a>
+</form>
+<section class="box inbox">
+{% for item in page %}
+  <article>
+    <div class="row">
+      <strong>{{ item.get_kind_display }}</strong>
+      {% if item.handled %}<span class="badge">已处理</span>{% else %}<span class="badge pending">待处理</span>{% endif %}
+      <time class="sub">{{ item.created_at|date:"Y-m-d H:i" }}</time>
+      <form class="push" method="post" action="{% url 'set_handled' item.pk %}{% querystring %}">
+        {% csrf_token %}
+        {% if item.handled %}<button class="quiet" name="handled" value="0">重新打开</button>{% else %}<button name="handled" value="1">标为已处理</button>{% endif %}
+      </form>
+    </div>
+    {% if item.target_label %}
+    <div class="subject">
+      {% if item.code_id %}<a href="{% url 'code_edit' item.code_id %}">兑换码 · {{ item.target_label }} ↗</a>
+      {% elif item.event_id and not item.event.removal_id %}<a href="{% url 'edit' item.event_id %}">排期 · {{ item.target_label }} ↗</a>
+      {% else %}{{ item.target_label }}（已移除）{% endif %}
+    </div>
+    {% endif %}
+    <p>{{ item.message }}</p>
+  </article>
+{% empty %}
+  暂无符合条件的留言。
+{% endfor %}
+</section>
+{% if page.has_other_pages %}<section class="row">
+  {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">上一页</a>{% endif %}
+  {{ page.number }} / {{ page.paginator.num_pages }}
+  {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">下一页</a>{% endif %}
+</section>{% endif %}
+{% endblock %}

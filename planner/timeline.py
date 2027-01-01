@@ -1,4 +1,4 @@
-"""Read-only timeline. Only use explicitly published event fields in the public UI."""
+"""Public timeline and its cookie-free feedback form."""
 from datetime import date, datetime, time, timedelta
 from itertools import groupby
 
@@ -7,8 +7,10 @@ from django.db.models import Min
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
 
+from .feedback import submit
 from .models import Game, Kind, Tag
 from .public import (active_codes, game_scope, ordered, overlapping, public_link,
                      published_codes, published_events)
@@ -56,9 +58,12 @@ def refresh_delay(now, events, code_change=None):
     return int((target - now).total_seconds()) + 1
 
 
+@csrf_exempt  # No public CSRF cookie. submit verifies Origin and a non-simple request header.
 @never_cache
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def timeline(request):
+    if request.method == "POST":
+        return submit(request)
     now = timezone.localtime()
     params = request.GET
     games = list(Game.objects.all())

@@ -36,7 +36,8 @@ class TimelineTests(TestCase):
     def test_public_routes_and_methods(self):
         self.assertRedirects(self.client.get("/hoyo_next?days=7"), self.url+"?days=7", 301)
         self.assertRedirects(self.client.get("/"), self.url)
-        self.assertEqual(self.client.post(self.url).status_code, 405)
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+        self.assertEqual(self.client.put(self.url).status_code, 405)
         self.assertEqual(self.client.get(reverse("board")).status_code, 302)
         self.assertIn("no-store", self.page()["Cache-Control"])
 
@@ -239,11 +240,12 @@ class TimelineTests(TestCase):
 
     @override_settings(SITE={})
     def test_detail_changes_and_withdrawal(self):
-        event = self.event("本期卡池", kind="pool", characters=["角色甲","角色乙"],
+        event = self.event("本期卡池", kind="pool", characters=["角色·甲", "角色乙"],
                            link="https://example.com/notice")
         page = self.page()
         self.assertNotContains(page,"时间待定")
-        for value in ("角色甲 · 角色乙", "https://example.com/notice", "个人预测"):
+        for value in ('<span role="listitem">角色·甲</span><span role="listitem">角色乙</span>',
+                      "https://example.com/notice", "个人预测", "纠错此日程"):
             self.assertContains(page,value)
         self.assertNotContains(page,"<img")
         event.day += timedelta(days=3)
@@ -302,7 +304,10 @@ class TimelineTests(TestCase):
         page = self.page()
         self.assertContains(page, '<dialog id="changelog"', count=1)
         self.assertContains(page, 'aria-controls="changelog"')
-        self.assertContains(page, '<strong>v1.3.0</strong> <span>最新</span>', count=1)
+        self.assertContains(page, '<strong>v1.3.1</strong> <span>最新</span>', count=1)
+        self.assertContains(page, 'v1.3.0', count=1)
+        self.assertContains(page, 'aria-controls="feedback"')
+        self.assertNotContains(page, '排期工作台')
         self.assertNotContains(page, "v1.2.0")
         self.assertNotContains(page, "按最新模板批量修正")
         self.assertContains(page, "v1.1.1", count=1)

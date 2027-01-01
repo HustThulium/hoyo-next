@@ -5,6 +5,15 @@ header{border-bottom:1px solid #35363a}
 nav,main{width:min(1040px,92%);margin:auto}
 nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 nav{padding:15px 0;font-size:14px}
+.admin-links{display:flex;align-items:center;flex:1}
+.workspaces,.admin-tools{display:flex;align-items:center;gap:4px}
+.workspaces{margin-inline:auto}
+.workspaces a,.admin-tools a{display:flex;justify-content:center;align-items:center;gap:4px;min-height:38px;padding:6px 10px;border-radius:8px;color:#dbdce7}
+.workspaces a{font-weight:600}
+.admin-tools a{color:var(--sub)}
+nav a[aria-current]{background:#373e58;color:#d8dfff}
+.workspaces a:hover,.admin-tools a:hover{background:#3b3d48;color:white}
+.unhandled{background:#ffcb82;color:#35230b;font-size:12px;min-width:18px;text-align:center;border-radius:10px;padding-inline:4px}
 a,.link{color:var(--accent);text-decoration:none}
 .brand{font-size:16px;font-weight:700;letter-spacing:1.6px;color:#eee}
 .brand b{color:var(--accent)}
@@ -154,6 +163,12 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
 .history-detail em{font-style:normal;color:var(--accent)}
 .history-detail .diff div+div{margin-top:5px}
 .code-filter select{width:auto;margin:0;font-size:14px}
+.inbox-filter{margin-top:18px}
+.inbox article{overflow-wrap:anywhere}
+.inbox article+article{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+.inbox .pending{color:#ffcb82;background:#463c30}
+.inbox .subject{font-size:14px;margin-top:8px;color:var(--sub)}
+.inbox p{white-space:pre-wrap;color:inherit;font-size:15px;margin:8px 0 0}
 .code-admin.box{padding-block:8px}
 .code-item{display:grid;grid-template-columns:minmax(0,1fr) 190px auto;align-items:center;gap:12px;padding:13px 0;overflow-wrap:anywhere}
 .code-item+.code-item{border-top:1px solid var(--line)}
@@ -164,6 +179,11 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
 .code-item form{justify-self:end}
 #code-rows .fields{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 @media(max-width:930px){
+  .logout{margin-left:auto}
+  .admin-links{order:1;flex-basis:100%}
+  .workspaces,.admin-tools{margin:0}
+  .admin-tools{margin-left:auto}
+  .workspaces a,.admin-tools a{padding-inline:7px}
   .entry{grid-template-columns:22px minmax(0,1fr) 144px 112px;gap:4px 8px;padding:10px 12px}
   .pick{grid-column:1;grid-row:1/3}
   .identity{grid-column:2;grid-row:1}
@@ -188,7 +208,15 @@ button.danger{background:#642e38;border:1px solid #ad5762;color:#fff}
   .compare-row{grid-template-columns:1fr auto;padding:10px 14px;gap:3px 8px}
   .compare-row strong{grid-row:1;grid-column:1}
   .compare-row span:last-child{grid-column:2;grid-row:1/3}
-  nav,.row{gap:8px}nav .badge{display:none}
+  nav,.row{gap:8px}
+  nav{padding:8px 0}
+  .admin-links{flex-direction:column;gap:6px}
+  .workspaces,.admin-tools{width:100%;font-size:13px}
+  .workspaces a,.admin-tools a{flex:1;padding-inline:0;gap:2px}
+  .admin-tools a{min-height:32px}
+  .inbox time{order:1;width:100%}
+  .inbox-filter{gap:5px}
+  .inbox-filter select{padding-inline:4px;font-size:14px}
   .button,button{padding:10px;font-size:14px}
   main{padding-top:22px}
   .box{padding:16px}

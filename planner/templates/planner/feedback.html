@@ -1,0 +1,33 @@
+<dialog id="feedback" aria-labelledby="feedback-title">
+  <div class="dialog-heading">
+    <h2 id="feedback-title">纠错 / 反馈</h2>
+    <button type="button" aria-label="关闭" class="close">×</button>
+  </div>
+  <form action="{% url 'timeline' %}" method="post">
+    <fieldset>
+      <div class="feedback-kind" role="group" aria-label="留言类型">
+        <label><input type="radio" name="kind" value="correction" checked>纠错</label>
+        <label><input type="radio" name="kind" value="message">反馈</label>
+      </div>
+      <div class="feedback-target">
+        <label for="target">关联条目 <small>选填 · 当前页面的兑换码和日程</small></label>
+        <select id="target" name="target"><option value="">不关联条目</option></select>
+      </div>
+      <div class="feedback-caption">
+        <label for="message">错误说明</label>
+        <small id="char-count">0 / 2000</small>
+      </div>
+      <textarea id="message" name="message" rows="5" required aria-describedby="char-count" placeholder="哪里有误？如果知道正确的内容，也请一起告诉我。"></textarea>
+      <p class="feedback-error" role="alert"></p>
+      <div class="feedback-actions">
+        <small>仅管理员可见，请勿填写个人隐私信息。</small>
+        <button type="submit">提交纠错</button>
+      </div>
+    </fieldset>
+  </form>
+  <div class="feedback-sent" role="status" hidden>
+    <strong>提交成功</strong>
+    <p>谢谢你的留言，我会尽快查看。</p>
+    <button type="button">返回日程</button>
+  </div>
+</dialog>

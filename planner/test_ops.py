@@ -35,7 +35,8 @@ class IsolatedOps(TestCase):
 class RequestTests(IsolatedOps):
     def test_private_admin(self):
         with self.settings(PRIVATE_ADMIN=True, ALLOWED_HOSTS=["example.org", "127.0.0.1"]):
-            for path in ("admin/", "admin/login/", "admin/stats/", "admin/setup/", "admin/codes/"):
+            for path in ("admin/", "admin/login/", "admin/stats/", "admin/setup/", "admin/codes/",
+                         "admin/feedback/", "admin/feedback/1/"):
                 self.assertEqual(self.client.get(ROOT + path, HTTP_HOST="example.org").status_code, 404)
             self.assertEqual(self.client.get(ROOT, HTTP_HOST="example.org").status_code, 200)
             self.assertEqual(self.client.get(STATS_URL, HTTP_HOST="127.0.0.1:18742").status_code, 302)
@@ -174,6 +175,19 @@ class BackupTests(IsolatedOps):
         self.assertEqual(backup_status(self.now - timedelta(minutes=1))["state"], "ready")
         self.assertEqual(backup_status(self.now + timedelta(days=1))["state"], "late")
         self.assertFalse(backup_status(self.now)["stats"])
+
+    def test_feedback_required_after_upgrade_and_restored_privately(self):
+        with closing(sqlite3.connect(self.planner)) as db, db:
+            db.execute("INSERT INTO django_migrations VALUES ('planner', '0007_feedback')")
+        with self.assertRaisesMessage(CommandError, "缺少反馈表"):
+            snapshot(self.now)
+        with closing(sqlite3.connect(self.planner)) as db, db:
+            db.execute("CREATE TABLE planner_feedback (message TEXT)")
+            db.execute("INSERT INTO planner_feedback VALUES ('留言')")
+        restored = self.data / "restored"
+        call_command("restore_copy", snapshot(self.now), restored, stdout=StringIO())
+        with closing(sqlite3.connect(restored / PLANNER)) as db:
+            self.assertEqual(db.execute("SELECT message FROM planner_feedback").fetchall(), [("留言",)])
 
     def test_stats_backup_switch(self):
         record(self.today, "events", 200, 3)

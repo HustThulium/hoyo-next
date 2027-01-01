@@ -6,7 +6,7 @@
   </summary>
   {% for item in codes %}
   <div class="redeem-row{% if item.soon %} soon{% endif %}" data-key="{{ item.copy_key.hex }}">
-    <span class="redeem-game">{% include "planner/icon.html" with game=item.game %}{% if item.game.name == "崩坏：星穹铁道" %}星穹铁道{% else %}{{ item.game }}{% endif %}</span>
+    <span class="redeem-game">{% include "planner/icon.html" with game=item.game %}<span class="code-game">{% if item.game.name == "崩坏：星穹铁道" %}星穹铁道{% else %}{{ item.game }}{% endif %}</span></span>
     <div class="redeem-info">
       <code>{{ item.code }}</code>
       {% if item.reward or item.restrictions %}<small>{{ item.reward }}{% if item.reward and item.restrictions %} · {% endif %}{{ item.restrictions }}</small>{% endif %}
@@ -25,5 +25,6 @@
     <small class="copy-error" hidden>自动复制失败，请手动复制上方兑换码。</small>
   </div>
   {% endfor %}
+  <p class="code-note" hidden>兑换码已过期或无法使用？欢迎<button class="correct" type="button" aria-haspopup="dialog" hidden>提交纠错</button>。</p>
   <div class="copy-feedback" role="status"></div>
 </details>

@@ -4,20 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ heading|default:"排期工作台" }} · HoYo Next</title>
-  <link rel="stylesheet" href="{% static 'planner/ui.css' %}?v=9">
+  <link rel="stylesheet" href="{% static 'planner/ui.css' %}?v=10">
   {% block extra_head %}{% endblock %}
   <script defer src="{% static 'planner/ui.js' %}?v=6"></script>
 </head>
 <body>
-<header><nav>
+<header><nav aria-label="后台导航">
   <a href="{% url 'board' %}" class="brand">HOYO <b>NEXT</b></a>
-  <span class="badge">v1.3.0 · 排期管理{% if request.hoyo_production %} · 正式{% endif %}</span>
+  <span class="badge">v1.3.1{% if request.hoyo_production %} · 正式{% endif %}</span>
   {% if user.is_staff %}
-  <a class="push" href="{% url 'timeline' %}" target="_blank" rel="noopener">查看日程 ↗</a>
-  <a href="{% url 'codes' %}">兑换码管理</a>
-  <a href="{% url 'stats' %}">访问统计</a>
-  <a href="{% url 'admin:app_list' 'planner' %}">基础配置</a>
-  <form method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button class="quiet">退出</button></form>
+  {% with page_name=request.workspace pending_count=request.pending_feedback %}
+  <div class="admin-links">
+  <div class="workspaces">
+    <a href="{% url 'board' %}"{% if page_name == 'board' %} aria-current="page"{% endif %}>排期工作台</a>
+    <a href="{% url 'codes' %}"{% if page_name == 'codes' %} aria-current="page"{% endif %}>兑换码管理</a>
+    <a href="{% url 'inbox' %}"{% if page_name == 'inbox' %} aria-current="page"{% endif %}>纠错与反馈{% if pending_count %}<span class="unhandled" aria-label="{{ pending_count }} 条待处理">{{ pending_count }}</span>{% endif %}</a>
+  </div>
+  <div class="admin-tools">
+    <a href="{% url 'stats' %}"{% if page_name == 'stats' %} aria-current="page"{% endif %}>访问统计</a>
+    <a href="{% url 'admin:app_list' 'planner' %}">基础配置</a>
+    <a href="{% url 'timeline' %}" target="_blank" rel="noopener">查看日程 ↗</a>
+  </div>
+  </div>
+  {% endwith %}
+  <form class="logout" method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button class="quiet">退出</button></form>
   {% endif %}
 </nav></header>
 <main>

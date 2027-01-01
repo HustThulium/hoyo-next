@@ -1,6 +1,6 @@
 {% extends "planner/base.html" %}
 {% block content %}
-<div class="row"><h1>修改历史</h1><a class="push" href="{% url 'board' %}">返回工作台</a></div>
+<h1>修改历史</h1>
 <p>按保存时间倒序排列，覆盖所有游戏和通用事件。自 v0.3.0 起记录工作台操作，不含基础配置的直接修改。</p>
 <div class="journal box">
 {% for batch in page %}

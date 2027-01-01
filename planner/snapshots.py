@@ -30,10 +30,15 @@ def checked_copy(source, target):
         if not REQUIRED[target.name] <= tables:
             raise CommandError(f"{target.name} 缺少必要的数据表。")
         # Older snapshots must remain restorable before running migrate.
-        if target.name == PLANNER and "planner_redeemcode" not in tables and copy.execute(
-            "SELECT 1 FROM django_migrations WHERE app='planner' AND name='0006_redeem_code'"
-        ).fetchone():
-            raise CommandError("排期库缺少兑换码表。")
+        if target.name == PLANNER:
+            for migration, table, label in [
+                ("0006_redeem_code", "planner_redeemcode", "兑换码"),
+                ("0007_feedback", "planner_feedback", "反馈"),
+            ]:
+                if table not in tables and copy.execute(
+                    "SELECT 1 FROM django_migrations WHERE app='planner' AND name=?", (migration,)
+                ).fetchone():
+                    raise CommandError(f"排期库缺少{label}表。")
         if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise CommandError(f"{target.name} 完整性校验失败。")
         if copy.execute("PRAGMA foreign_key_check").fetchone():
